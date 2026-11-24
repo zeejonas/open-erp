@@ -5,7 +5,7 @@
 Approval policies and versions, the approval catalog, matching writes to policies, approval requests and their lifecycle, approver eligibility, applying approved changes, master and operator override, and held invitations.
 ## Requirements
 ### Requirement: Approval catalog
-The system SHALL define in code which permissions can require approval and which fields each exposes. Every `create`, `update`, and `delete` permission in the catalog SHALL be gateable except `approval_override:create`. `webhook_subscription:disable` SHALL NOT be gateable. Gateability SHALL be selected explicitly by supported mutation operations, not inferred from a permission merely lacking the `:read` suffix. Each gateable `update` permission SHALL list every field its endpoint can change, by API name:
+The system SHALL define in code which permissions can require approval and which fields each exposes. Every permission SHALL have an approval mode of `never`, `optional`, or `required`, defined in code. A permission is gateable when its mode is `optional` or `required`. Every `create`, `update`, and `delete` permission in the catalog SHALL be `optional` except `approval_override:create`. `webhook_subscription:disable` SHALL NOT be gateable. A transition permission SHALL be `required`. Gateability SHALL be selected explicitly by supported mutation operations, not inferred from a permission merely lacking the `:read` suffix. Each gateable `update` permission SHALL list every field its endpoint can change, by API name:
 
 | Permission | Fields |
 |---|---|
@@ -13,10 +13,10 @@ The system SHALL define in code which permissions can require approval and which
 | `company:update` | `code`, `name` |
 | `role:update` | `name`, `permissions` |
 | `group:update` | `name` |
-| `approval_policy:update` | `name`, `fields`, `companyId`, `stages` |
+| `approval_policy:update` | `name`, `fields`, `companyId`, `currency`, `minAmount`, `maxAmount`, `stages` |
 | `webhook_subscription:update` | `name`, `url`, `eventTypes`, `companyIds`, `enabled`, `rotateSecret` |
 
-`GET /approval-catalog` SHALL return every gateable permission, its fields, and whether it supports company scope. Company scope SHALL be supported exactly for `company:update`, `company:delete`, `group:update`, `group:delete`, `group_member:create`, `group_member:delete`, `group_role:create`, `group_role:delete`, `group_company:create`, and `group_company:delete`.
+`GET /approval-catalog` SHALL return every gateable permission, its approval mode, its fields, and whether it supports company scope. Company scope SHALL be supported exactly for every `required` permission and for `company:update`, `company:delete`, `group:update`, `group:delete`, `group_member:create`, `group_member:delete`, `group_role:create`, `group_role:delete`, `group_company:create`, and `group_company:delete`.
 
 #### Scenario: Read catalog
 - **WHEN** a member with `approval_policy:read` calls `GET /approval-catalog`
@@ -30,8 +30,12 @@ The system SHALL define in code which permissions can require approval and which
 - **WHEN** an authorized member reads the approval catalog
 - **THEN** it includes subscription create/update/delete, lists all subscription update fields, declares no company scope for these permissions, and excludes emergency disable
 
+#### Scenario: Approval mode
+- **WHEN** a member with `approval_policy:read` calls `GET /approval-catalog`
+- **THEN** `company:update` is listed with mode `optional`
+
 ### Requirement: Approval policies
-Members with approval policy permissions SHALL be able to create, list, view, edit, and delete approval policies in their organization. A policy SHALL have a name unique among the organization's active policies, one gateable permission, an optional list of fields, an optional company, and one or more stages. Each stage SHALL have one or more slots, and each slot SHALL name an active group in the organization and a required approval count of at least 1. A group SHALL appear at most once per stage. The system SHALL respond `400 Bad Request` when the permission is not gateable, when fields are given for a permission that is not an `update`, when a field is not listed in the catalog for that permission, when a company is given for a permission without company scope, when the company is not an active company in the organization, when a group is not an active group in the organization, or when a slot's required count exceeds its group's active members. A policy's permission SHALL NOT change after creation.
+Members with approval policy permissions SHALL be able to create, list, view, edit, and delete approval policies in their organization. A policy SHALL have a name unique among the organization's active policies, one gateable permission, an optional list of fields, an optional company, and one or more stages. A policy on a `required` permission MAY have no stages, meaning allowed without approval, and MAY name a currency together with a minimum amount, a maximum amount, or both. Each stage SHALL have one or more slots, and each slot SHALL name an active group in the organization and a required approval count of at least 1. A group SHALL appear at most once per stage. A currency SHALL be three uppercase letters. An amount SHALL be a string of at most 15 digits with at most 4 decimal places and no sign. When both bounds are given, the minimum SHALL be less than the maximum. The system SHALL respond `400 Bad Request` when the permission is not gateable, when a policy on an `optional` permission has no stages or names a currency or amount, when a currency or amount is malformed, when a currency is given without an amount or an amount without a currency, when fields are given for a permission that is not an `update`, when a field is not listed in the catalog for that permission, when a company is given for a permission without company scope, when the company is not an active company in the organization, when a group is not an active group in the organization, or when a slot's required count exceeds its group's active members. A policy's permission SHALL NOT change after creation.
 
 #### Scenario: Create multi-stage policy
 - **WHEN** a member with `approval_policy:create` creates "Role changes" on `role:update` with fields `permissions`, stage 1 needing 1 from "Security" and 1 from "IT", and stage 2 needing 1 from "CFO Office"
@@ -69,6 +73,26 @@ Members with approval policy permissions SHALL be able to create, list, view, ed
 - **WHEN** a member without `approval_policy:create` creates a policy
 - **THEN** the system responds `403 Forbidden`
 
+#### Scenario: Amounts on an optional permission
+- **WHEN** a policy on `role:update` names currency `USD` and minimum `1000`
+- **THEN** the system responds `400` and nothing is created
+
+#### Scenario: No stages on an optional permission
+- **WHEN** a policy on `role:update` has no stages
+- **THEN** the system responds `400` and nothing is created
+
+#### Scenario: Malformed amount
+- **WHEN** a policy on a `required` permission sends minimum `12abc`, `1e3`, `-1`, or a JSON number
+- **THEN** the system responds `400` and names the amount
+
+#### Scenario: Amount without a currency
+- **WHEN** a policy on a `required` permission names a minimum and no currency
+- **THEN** the system responds `400`
+
+#### Scenario: Empty range
+- **WHEN** a policy's minimum is equal to or greater than its maximum
+- **THEN** the system responds `400`
+
 ### Requirement: Policy versions
 Creating a policy SHALL record version 1. Every edit SHALL record the next version, an immutable snapshot of the full definition with `created_by` and `created_at`. Deleting a policy SHALL soft-delete it with `deleted_by` and keep its versions. `GET /approval-policies/:id/versions` SHALL list a policy's versions for members with `approval_policy:read`. No route SHALL change or remove a version.
 
@@ -92,7 +116,7 @@ A group named by any slot of an active policy SHALL NOT be deletable. A company 
 - **THEN** the system responds `409 Conflict`
 
 ### Requirement: Matching writes to policies
-When a member calls a gateable write and holds its permission, the system SHALL validate the request as it does today and then find every active policy in the organization that matches it. A policy SHALL match when its permission equals the write's permission, when it lists no fields or the write changes at least one listed field to a different value, and when it names no company or the write's company context includes that company. The write's company context SHALL be the company itself for `company:update` and `company:delete`, the linked company for `group_company:*`, the group's active eligible companies for `group:update`, `group:delete`, `group_member:*`, `group_role:*`, and an invitation into a group, and empty otherwise. An invitation into a group SHALL also be matched against `group_member:create` policies, because accepting it adds a group member. When no policy matches, the write SHALL apply immediately with today's response. When one or more policies match, the system SHALL create an approval request with one track per matching policy, referencing that policy's current version, and SHALL respond `202 Accepted` with the request. Matching SHALL use the policies in force at submission, including for writes to approval policies themselves.
+When a member calls a gateable write and holds its permission, the system SHALL validate the request as it does today and then find every active policy in the organization that matches it. A policy SHALL match when its permission equals the write's permission, when it lists no fields or the write changes at least one listed field to a different value, and when it names no company or the write's company context includes that company. The write's company context SHALL be the company itself for `company:update` and `company:delete`, the linked company for `group_company:*`, the group's active eligible companies for `group:update`, `group:delete`, `group_member:*`, `group_role:*`, and an invitation into a group, and empty otherwise. An invitation into a group SHALL also be matched against `group_member:create` policies, because accepting it adds a group member. When no policy matches, a write on an `optional` permission SHALL apply immediately with today's response unless it is a controlled change, and a transition on a `required` permission SHALL be rejected. Controlled changes and transitions SHALL follow the transaction-controls capability. When one or more policies match a write on an `optional` permission, or the write is a controlled change, the system SHALL create an approval request with one track per matching policy, plus a second-person track for a controlled change, each policy track referencing that policy's current version, and SHALL respond `202 Accepted` with the request. Matching SHALL use the policies in force at submission, including for writes to approval policies themselves.
 
 #### Scenario: No policies
 - **WHEN** an organization has no approval policies and a member with `company:update` renames a company
@@ -139,7 +163,7 @@ When a member calls a gateable write and holds its permission, the system SHALL 
 - **THEN** the edit is held under P's current version and P is unchanged until approved
 
 ### Requirement: Approver eligibility and stages
-Within each track, stages SHALL proceed in order, and only the current stage SHALL accept approvals. A member SHALL be eligible in a track when they belong, through an active group membership, to a group named by a slot of the track's current stage, they are not the requester, and they have not already approved in that track. Group membership SHALL be evaluated at decision time. Approving SHALL record one decision in every pending track where the member is eligible, including the groups that qualified them, and SHALL respond `403 Forbidden` when they are eligible in none. A stage SHALL complete when its approvers can be assigned to its slots, one slot per approver, so that every slot reaches its required count. A track SHALL be approved when its last stage completes. The request SHALL apply when every track is approved.
+Within each track, stages SHALL proceed in order, and only the current stage SHALL accept approvals. A member SHALL be eligible in a track when they belong, through an active group membership, to a group named by a slot of the track's current stage, they are not the requester or linked to the requester, and they have not already approved in that track. Eligibility in a second-person track SHALL follow the transaction-controls capability. A user is linked to the requester when the requester is a service account and the user owned it at submission or owns it now, or when the user is a service account currently owned by the requester or by a person linked to the requester. The owner at submission SHALL be recorded on the request and the database SHALL reject changing it. Group membership SHALL be evaluated at decision time. Approving SHALL record one decision in every pending track where the member is eligible, including the groups that qualified them, and SHALL respond `403 Forbidden` when they are eligible in none. A stage SHALL complete when its approvers can be assigned to its slots, one slot per approver, so that every slot reaches its required count. A track SHALL be approved when its last stage completes. The request SHALL apply when every track is approved.
 
 #### Scenario: Requester cannot approve
 - **WHEN** the requester belongs to an approver group and approves their own request
@@ -172,6 +196,18 @@ Within each track, stages SHALL proceed in order, and only the current stage SHA
 #### Scenario: Request from another organization
 - **WHEN** a member of organization B approves a request belonging to organization A
 - **THEN** the system responds `404 Not Found`
+
+#### Scenario: Owner of the requesting service account
+- **WHEN** a service account submits a request and its owner belongs to the approver group and approves
+- **THEN** the system responds `403 Forbidden` and no decision is recorded
+
+#### Scenario: Service account of the requester
+- **WHEN** a person submits a request and a service account they own belongs to the approver group and approves
+- **THEN** the system responds `403 Forbidden` and no decision is recorded
+
+#### Scenario: Owner reassigned after submission
+- **WHEN** a service account submits a request, its ownership moves to another person, and the former owner approves
+- **THEN** the system responds `403 Forbidden` and no decision is recorded
 
 ### Requirement: Rejection and withdrawal
 An eligible approver SHALL be able to reject a pending request with a required comment, which SHALL end the request as `rejected`. The requester SHALL be able to withdraw their own pending request, which SHALL end it as `withdrawn`. Only `pending` requests SHALL accept decisions or withdrawal, and other requests SHALL respond `409 Conflict`.
@@ -220,7 +256,7 @@ When a request's last track is approved, the system SHALL apply the change in th
 - **THEN** the change applies once
 
 ### Requirement: Master override
-A member holding `approval_override:create` SHALL be able to complete a pending request in one action with a required reason, regardless of stages and tracks, except on a request they made. The override SHALL be recorded as a decision of kind `override` and SHALL apply the change under the same checks as a final approval.
+A member holding `approval_override:create` SHALL be able to complete a pending request in one action with a required reason, regardless of stages and tracks, except on a request they made or whose requester they are linked to. The system SHALL respond `409 Conflict` to an override of a request that has a second-person track or is on a `required` permission. The override SHALL be recorded as a decision of kind `override` and SHALL apply the change under the same checks as a final approval.
 
 #### Scenario: Override
 - **WHEN** a member with `approval_override:create` overrides a request whose stage 1 is incomplete, with a reason
@@ -238,8 +274,16 @@ A member holding `approval_override:create` SHALL be able to complete a pending 
 - **WHEN** an override has no reason
 - **THEN** the system responds `400`
 
+#### Scenario: Override by a linked owner
+- **WHEN** the owner of the requesting service account holds `approval_override:create` and overrides the request
+- **THEN** the system responds `403 Forbidden` and the change is not applied
+
+#### Scenario: Override a controlled change
+- **WHEN** a member with `approval_override:create` overrides a request that has a second-person track
+- **THEN** the system responds `409 Conflict`, no decision is recorded, and the request stays pending
+
 ### Requirement: Operator override
-The system SHALL provide an `approval-override` CLI command that, given a request ID, an operator name, and a reason, completes the pending request under the same checks as a final approval. It SHALL record an `override` decision with no deciding user, the operator name, and the reason, and SHALL log it. It SHALL NOT depend on the platform administrator flag.
+The system SHALL provide an `approval-override` CLI command that, given a request ID, an operator name, and a reason, completes the pending request under the same checks as a final approval. It SHALL record an `override` decision with no deciding user, the operator name, and the reason, and SHALL log it. It SHALL NOT depend on the platform administrator flag. It SHALL fail without changes for a request that has a second-person track or is on a `required` permission.
 
 #### Scenario: Stuck request
 - **WHEN** an operator runs `approval-override` for a pending request with an operator name and reason
@@ -249,8 +293,12 @@ The system SHALL provide an `approval-override` CLI command that, given a reques
 - **WHEN** the request is not `pending`
 - **THEN** the command fails without changes
 
+#### Scenario: Controlled change
+- **WHEN** an operator runs `approval-override` for a request that has a second-person track
+- **THEN** the command fails, no decision is recorded, and the request stays pending
+
 ### Requirement: Approval requests
-A request SHALL record its organization, permission, target, requester, proposed change with before and after values, status (`pending`, `applied`, `rejected`, `withdrawn`, or `failed`), failure reason, tracks, and decisions. Members with `approval_request:read` SHALL be able to list and view every request in their organization. The requester, and members of a group named by the current stage of a pending track, SHALL be able to view that request without `approval_request:read`. A request outside the caller's organization, or one that does not exist, SHALL respond `404 Not Found`.
+A request SHALL record its organization, permission, target, requester, proposed change with before and after values, status (`pending`, `applied`, `rejected`, `withdrawn`, or `failed`), failure reason, tracks, and decisions. Members with `approval_request:read` SHALL be able to list and view every request in their organization. The requester, members of a group named by the current stage of a pending track, and users eligible in a pending second-person track SHALL be able to view that request without `approval_request:read`. A request outside the caller's organization, or one that does not exist, SHALL respond `404 Not Found`.
 
 #### Scenario: Read requests
 - **WHEN** a member with `approval_request:read` calls `GET /approval-requests?status=pending`
@@ -269,7 +317,7 @@ A request SHALL record its organization, permission, target, requester, proposed
 - **THEN** the system responds `404 Not Found`
 
 ### Requirement: Requests awaiting the caller
-The system SHALL expose `GET /approval-requests/awaiting-me` to any active member of the organization selected by `X-Organization-ID`, without requiring `approval_request:read`. It SHALL return only pending requests in that organization where the caller is eligible to approve at least one pending track, using the same rule as approving: the caller is not the requester, belongs through an active group membership to a group named by a slot of the track's current stage, and has not already approved in that track. Group membership SHALL be evaluated at request time. It SHALL use the standard paged envelope, accept only `page` and `per`, order by request `updatedAt`, and return the same item shape as `GET /approval-requests`.
+The system SHALL expose `GET /approval-requests/awaiting-me` to any active member of the organization selected by `X-Organization-ID`, without requiring `approval_request:read`. It SHALL return only pending requests in that organization where the caller is eligible to approve at least one pending track, using the same rule as approving: the caller is not the requester or linked to the requester, belongs through an active group membership to a group named by a slot of the track's current stage or is eligible in the second-person track, and has not already approved in that track. Group membership and permissions SHALL be evaluated at request time. It SHALL use the standard paged envelope, accept only `page` and `per`, order by request `updatedAt`, and return the same item shape as `GET /approval-requests`.
 
 #### Scenario: Eligible approver without read permission
 - **WHEN** a member without `approval_request:read` belongs to a group named by the current stage of a pending request
@@ -315,6 +363,10 @@ The system SHALL expose `GET /approval-requests/awaiting-me` to any active membe
 - **WHEN** a caller supplies no bearer token, or supplies one without `X-Organization-ID`
 - **THEN** the system responds as other organization routes do, with `401 Unauthorized` or `400 Bad Request` respectively
 
+#### Scenario: Second-person track
+- **WHEN** a controlled change is pending and a member who could be its second person calls the route
+- **THEN** the request is listed for them and not for the requester
+
 ### Requirement: Append-only decisions
 Each decision SHALL record its request, track (none for an override), kind (`approve`, `reject`, or `override`), deciding user or operator name, the groups that qualified the decider, comment or reason, and time. No route SHALL change or remove a decision, a request's proposed change, or its tracks' policy versions. The database SHALL reject every update and delete of a decision or a policy version, every delete of a request or a track, every update that changes a request's organization, permission, target, proposed change, requester, or creation time, and every update that changes a track's request, policy version, or creation time, regardless of which code or login issues it. A request's status and failure reason, and a track's stage and status, SHALL remain writable. No foreign key SHALL cascade deletes into these tables.
 
@@ -339,7 +391,7 @@ Each decision SHALL record its request, track (none for an override), kind (`app
 - **THEN** the update succeeds
 
 ### Requirement: Held invitations
-An invitation whose creation matches a policy SHALL be created with its token returned to the requester in the `202` response, and SHALL NOT be acceptable until its request is applied. Its expiry SHALL start when the request is applied. If the request is rejected, withdrawn, or failed, the invitation SHALL be revoked.
+An invitation whose creation matches a policy or is a controlled change SHALL be created with its token returned to the requester in the `202` response, and SHALL NOT be acceptable until its request is applied. Its expiry SHALL start when the request is applied. If the request is rejected, withdrawn, or failed, the invitation SHALL be revoked.
 
 #### Scenario: Accept before approval
 - **WHEN** a user accepts an invitation whose request is pending
@@ -353,8 +405,12 @@ An invitation whose creation matches a policy SHALL be created with its token re
 - **WHEN** the invitation's request is rejected
 - **THEN** the invitation is revoked and accepting it responds as a revoked invitation does today
 
+#### Scenario: Invitation into a controlled group
+- **WHEN** no policy covers `organization_invitation:create` and a member invites a person into a controlled group
+- **THEN** the system responds `202`, and accepting before a second person approves responds `409 Conflict`
+
 ### Requirement: Policy satisfiability
-Saving a policy SHALL respond `400 Bad Request` naming the stage when active group members cannot complete a stage under the one-slot-per-approver rule, or when they could not complete it without a member who could make the request. A member could make the request when they hold the policy's permission or, for a policy on `group_member:create`, also `organization_invitation:create`. Removing a member or group member SHALL respond `409 Conflict` when it would take an active policy from satisfiable to unsatisfiable. These rules SHALL run when a change is submitted and again when it is applied. They SHALL NOT be re-evaluated when access is granted, and they SHALL NOT apply to tracks already pending under an earlier policy version.
+Saving a policy SHALL respond `400 Bad Request` naming the stage when active group members cannot complete a stage under the one-slot-per-approver rule, or when they could not complete it without a member who could make the request and the users linked to that member. A member could make the request when they hold the policy's permission (for a company-level permission, at the policy's company, or at any company when the policy names none) or, for a policy on `group_member:create`, also `organization_invitation:create`. A policy with no stages SHALL always be satisfiable. Removing a member or group member SHALL respond `409 Conflict` when it would take an active policy from satisfiable to unsatisfiable. These rules SHALL run when a change is submitted and again when it is applied. They SHALL NOT be re-evaluated when access is granted, and they SHALL NOT apply to tracks already pending under an earlier policy version.
 
 #### Scenario: Sole approver could make the request
 - **WHEN** a policy on `company:update` needs 1 approval from a group whose only member holds `company:update`
@@ -396,6 +452,10 @@ Saving a policy SHALL respond `400 Bad Request` naming the stage when active gro
 - **WHEN** a held policy is approved after its approvers were removed
 - **THEN** the request is `failed` with its reason and no policy is created
 
+#### Scenario: Only other approver is the requester's service account
+- **WHEN** a policy on `company:update` needs 1 approval from a group of Alice, who holds `company:update`, and a service account Alice owns
+- **THEN** the system responds `400` and no policy is created
+
 ### Requirement: Webhook approval operations
 Subscription create/update/delete SHALL enter the existing ProposedChange approval workflow, preserve API outcome contracts, and recheck tenant ownership, requester authority, source-read/payload grants where required, revision preconditions and current outbound authority at application. A held operation SHALL not generate secrets, export business data or mutate the active configuration. Existing approver eligibility, requester separation, concurrent final-approval protection and attributed master/operator override rules SHALL apply. Emergency disable, automatic pause and secret disclosure SHALL never create held requests. An override SHALL remain visible as a distinct recorded action and SHALL not bypass destination safety, tenant isolation or revision preconditions.
 
@@ -412,7 +472,7 @@ Subscription create/update/delete SHALL enter the existing ProposedChange approv
 - **THEN** submission is rejected without disclosing its payload and nothing can be applied in that tenant
 
 ### Requirement: Service account approval gating
-`service_account:create`, `service_account:update`, and `service_account:delete` SHALL be gateable, and the catalog SHALL list `service_account:update` with fields `name`, `description`, `ownerId`, `subject`, and `enabled`. None SHALL support company scope. `service_account:disable` SHALL NOT be gateable. A held registration SHALL re-check subject uniqueness and owner eligibility when applied, and SHALL end `failed` if either no longer holds. Service accounts SHALL be able to submit and withdraw requests and, through group membership, approve them under the same eligibility rules as people.
+`service_account:create`, `service_account:update`, and `service_account:delete` SHALL be gateable, and the catalog SHALL list `service_account:update` with fields `name`, `description`, `ownerId`, `subject`, and `enabled`. None SHALL support company scope. `service_account:disable` SHALL NOT be gateable. A held registration SHALL re-check subject uniqueness and owner eligibility when applied, and SHALL end `failed` if either no longer holds. Service accounts SHALL be able to submit and withdraw requests and, through group membership, approve them under the same eligibility rules as people, except in a second-person track, where only people are eligible.
 
 #### Scenario: Held registration
 - **WHEN** a policy covers `service_account:create` and a member registers a service account

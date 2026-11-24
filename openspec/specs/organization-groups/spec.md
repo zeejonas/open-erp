@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Named groups that grant roles to members. Company eligibility is the grant for company-level roles. Enforcing those company-level permissions is out of scope.
+Named groups that grant roles to members. Company eligibility is the grant for company-level roles.
 
 ## Requirements
 
@@ -52,7 +52,7 @@ Members with `group_role:create` SHALL be able to attach a role from their organ
 - **THEN** every active member of the group holds the role's permissions on their next request
 
 #### Scenario: Mixed levels
-- **WHEN** a group already holds an organization-level role and a company-level role is attached
+- **WHEN** a group already holds an organization-level role and a company-level role is attached and approved by a second person, as transaction-controls defines
 - **THEN** the attachment is created
 
 #### Scenario: Role from another organization
@@ -68,7 +68,7 @@ Members with `group_role:create` SHALL be able to attach a role from their organ
 - **THEN** the attachment is soft-deleted with `deleted_by` set, and members lose its permissions on their next request
 
 ### Requirement: Company eligibility
-Members with `group_company:create` SHALL be able to make a group eligible at a company in their organization, and members with `group_company:delete` SHALL be able to remove that eligibility by soft delete with `deleted_by`. Eligibility SHALL be the grant: a group's company-level roles SHALL apply at exactly its eligible companies, with no further assignment. A group's organization-level roles SHALL apply organization-wide regardless of eligibility. No group SHALL be eligible at a company unless eligibility was explicitly created, including at newly created companies. Deleting a company SHALL soft-delete every eligibility at that company with `deleted_by`, in the same transaction as the company. Enforcing company-level permissions is out of scope for this change.
+Members with `group_company:create` SHALL be able to make a group eligible at a company in their organization, and members with `group_company:delete` SHALL be able to remove that eligibility by soft delete with `deleted_by`. Eligibility SHALL be the grant: a group's company-level roles SHALL apply at exactly its eligible companies, with no further assignment. A group's organization-level roles SHALL apply organization-wide regardless of eligibility. No group SHALL be eligible at a company unless eligibility was explicitly created, including at newly created companies. Deleting a company SHALL soft-delete every eligibility at that company with `deleted_by`, in the same transaction as the company. Company-level permissions SHALL be enforced as the transaction-controls capability defines.
 
 #### Scenario: Add eligibility
 - **WHEN** a member with `group_company:create` makes "AP Clerks" eligible at Acme East
@@ -93,6 +93,10 @@ Members with `group_company:create` SHALL be able to make a group eligible at a 
 #### Scenario: Removing eligibility keeps organization-level access
 - **WHEN** a group holding "Organization Viewer" has its only eligible company removed
 - **THEN** its members still hold the Organization Viewer permissions
+
+#### Scenario: Removing eligibility removes company-level access
+- **WHEN** a group's eligibility at Acme East is removed
+- **THEN** its members lose the group's company-level permissions there on their next request and keep them at its other eligible companies
 
 ### Requirement: Group templates
 The system SHALL define group templates in code, each naming role templates by key. Provisioning an organization SHALL copy every group template into that organization as an ordinary, editable group attached to the copied roles, recording `template_key` for reporting only. Copied groups SHALL have no members and no eligible companies. `template_key` SHALL NOT influence any access decision. This change SHALL ship:

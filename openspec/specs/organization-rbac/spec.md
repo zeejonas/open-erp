@@ -2,10 +2,10 @@
 
 ## Purpose
 
-Zero-trust organization permissions granted only through groups, and roles copied from templates. Enforcing company-level permissions is out of scope.
+Zero-trust organization permissions granted only through groups, and roles copied from templates.
 ## Requirements
 ### Requirement: Permission catalog
-The system SHALL define permissions in code as `resource:action`, where action is one of `create`, `read`, `update`, `delete`, or the explicitly defined emergency `disable`, and each permission has a level of `organization` or `company`. Every permission in the catalog SHALL be enforced by at least one route. The catalog SHALL contain the following organization-level permissions:
+The system SHALL define permissions in code as `resource:action`, where action is one of `create`, `read`, `update`, `delete`, the explicitly defined emergency `disable`, or a transition verb defined by the capability that owns the document, and each permission has a level of `organization` or `company`. Every permission in the catalog SHALL be enforced by at least one route. The catalog SHALL contain the following organization-level permissions:
 
 - `organization:read`, `organization:update`, `organization:delete`
 - `company:create`, `company:read`, `company:update`, `company:delete`
@@ -22,6 +22,8 @@ The system SHALL define permissions in code as `resource:action`, where action i
 - `audit_event:read`
 - `webhook_subscription:create`, `webhook_subscription:read`, `webhook_subscription:update`, `webhook_subscription:delete`, `webhook_subscription:disable`
 - `webhook_event:read`, `webhook_payload:read`, `webhook_delivery:read`, `webhook_secret:read`
+
+The catalog SHALL contain the company-level permission `company_access:read`. A transition permission SHALL be company-level.
 
 #### Scenario: Unknown permission rejected
 - **WHEN** a client creates or updates a role with a permission string not in the catalog
@@ -42,6 +44,14 @@ The system SHALL define permissions in code as `resource:action`, where action i
 #### Scenario: Webhook permissions are explicit
 - **WHEN** an authorized member reads the permission catalog
 - **THEN** every webhook permission is listed at organization level and no permission implies another
+
+#### Scenario: Company-level permission in an organization-level role
+- **WHEN** a client creates an organization-level role with `company_access:read`
+- **THEN** the system responds `400 Bad Request`
+
+#### Scenario: Templates hold no company-level permission
+- **WHEN** an organization is provisioned
+- **THEN** no copied role holds `company_access:read`
 
 ### Requirement: Zero-trust enforcement
 A user SHALL hold an organization-level permission in an organization only if their active membership belongs, through an active group membership, to an active group in that organization that holds an active attachment to an active organization-level role whose permissions include it. Groups SHALL be the only path to a role. No permission SHALL be implied by a missing, null, or default value, by template origin, by company eligibility, or by the platform administrator flag.
@@ -223,7 +233,7 @@ An organization administrator SHALL be an active member holding every organizati
 - **THEN** the system responds `403 Forbidden`
 
 ### Requirement: Caller access
-The system SHALL expose `GET /me/access` to any active member of the organization selected by `X-Organization-ID`, returning that organization's ID and the caller's effective organization-level permissions, sorted. The result SHALL be computed by the same rule that enforces permissions. It SHALL be a complete single resource and SHALL NOT be paged. It SHALL be advisory for clients and SHALL grant nothing.
+The system SHALL expose `GET /me/access` to any active member of the organization selected by `X-Organization-ID`, returning that organization's ID and the caller's effective organization-level permissions, sorted, and a `companies` list holding each company where the caller has at least one company-level permission, with those permissions sorted. The list SHALL be sorted by company ID. The result SHALL be computed by the same rule that enforces permissions. It SHALL be a complete single resource and SHALL NOT be paged. It SHALL be advisory for clients and SHALL grant nothing.
 
 #### Scenario: Administrator
 - **WHEN** an administrator calls `GET /me/access`
@@ -231,7 +241,7 @@ The system SHALL expose `GET /me/access` to any active member of the organizatio
 
 #### Scenario: Member with no group
 - **WHEN** a member with no group calls `GET /me/access`
-- **THEN** the system responds `200` with an empty `permissions` list
+- **THEN** the system responds `200` with empty `permissions` and `companies` lists
 
 #### Scenario: Access differs per organization
 - **WHEN** a person is an administrator of organization A and a viewer of organization B, and calls with B selected
@@ -248,6 +258,14 @@ The system SHALL expose `GET /me/access` to any active member of the organizatio
 #### Scenario: Missing organization
 - **WHEN** a person calls without `X-Organization-ID`
 - **THEN** the system responds `400 Bad Request`
+
+#### Scenario: Company-level permissions
+- **WHEN** a member's group holds a company-level role with `company_access:read` and is eligible only at Acme East
+- **THEN** `companies` lists Acme East with `company_access:read`, and no other company
+
+#### Scenario: Deleted company
+- **WHEN** that company is deleted and the member calls `GET /me/access`
+- **THEN** `companies` is empty
 
 ### Requirement: Permission catalog discovery
 The system SHALL expose `GET /permissions` to members holding `role:read`, listing every permission in the catalog with its level, including permissions that cannot require approval. The catalog is defined in code and SHALL be the same for every organization.
