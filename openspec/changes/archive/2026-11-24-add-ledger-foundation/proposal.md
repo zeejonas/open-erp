@@ -1,6 +1,6 @@
 ## Why
 
-Receipts, bills and payments must post to a ledger that cannot be unbalanced, backdated into a closed period, or edited afterward. The first-pass ledger models have no tables, and their rules exist only as comments. This is change 2 of the [procure-to-pay guide](../../../docs/procure-to-pay.md) and must exist before the first document posts.
+Receipts, bills and payments must post to a ledger that cannot be unbalanced, backdated into a closed period, or edited afterward. The first-pass ledger models have no tables, and their rules exist only as comments. This is change 2 of the [procure-to-pay guide](../../../../docs/procure-to-pay.md) and must exist before the first document posts.
 
 ## What Changes
 

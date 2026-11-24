@@ -22,8 +22,13 @@ The system SHALL define permissions in code as `resource:action`, where action i
 - `audit_event:read`
 - `webhook_subscription:create`, `webhook_subscription:read`, `webhook_subscription:update`, `webhook_subscription:delete`, `webhook_subscription:disable`
 - `webhook_event:read`, `webhook_payload:read`, `webhook_delivery:read`, `webhook_secret:read`
+- `gl_account:create`, `gl_account:read`, `gl_account:update`
 
-The catalog SHALL contain the company-level permission `company_access:read`. A transition permission SHALL be company-level.
+The catalog SHALL contain the following company-level permissions. A transition permission SHALL be company-level.
+
+- `company_access:read`
+- `fiscal_period:create`, `fiscal_period:read`, and the transitions `fiscal_period:close`, `fiscal_period:reopen`
+- `gl_entry:create`, `gl_entry:read`, and the transitions `gl_entry:post`, `gl_entry:reverse`
 
 #### Scenario: Unknown permission rejected
 - **WHEN** a client creates or updates a role with a permission string not in the catalog
@@ -51,7 +56,7 @@ The catalog SHALL contain the company-level permission `company_access:read`. A 
 
 #### Scenario: Templates hold no company-level permission
 - **WHEN** an organization is provisioned
-- **THEN** no copied role holds `company_access:read`
+- **THEN** no copied role holds any company-level permission, and "Organization Administrator" holds every `gl_account` permission
 
 ### Requirement: Zero-trust enforcement
 A user SHALL hold an organization-level permission in an organization only if their active membership belongs, through an active group membership, to an active group in that organization that holds an active attachment to an active organization-level role whose permissions include it. Groups SHALL be the only path to a role. No permission SHALL be implied by a missing, null, or default value, by template origin, by company eligibility, or by the platform administrator flag.
@@ -123,6 +128,19 @@ Organization-scoped routes SHALL require these permissions. A gateable write SHA
 | `GET /approval-requests/awaiting-me` | None; active membership, with results limited to requests the caller can approve |
 | `GET /approval-requests/:id` | `approval_request:read`, or the requester, or a currently eligible approver |
 | `POST /approval-requests/:id/override` | `approval_override:create` |
+| `GET /gl-accounts`, `GET /gl-accounts/:id` | `gl_account:read` |
+| `POST /gl-accounts` | `gl_account:create` |
+| `PATCH /gl-accounts/:id` | `gl_account:update` |
+| `GET /companies/:companyID/fiscal-periods` | `fiscal_period:read` at the company |
+| `POST /companies/:companyID/fiscal-periods` | `fiscal_period:create` at the company |
+| `POST /companies/:companyID/fiscal-periods/:id/close` | `fiscal_period:close` at the company |
+| `POST /companies/:companyID/fiscal-periods/:id/reopen` | `fiscal_period:reopen` at the company |
+| `GET /companies/:companyID/gl-entries`, `GET /companies/:companyID/gl-entries/:id` | `gl_entry:read` at the company |
+| `POST /companies/:companyID/gl-entries` | `gl_entry:create` at the company |
+| `PUT /companies/:companyID/gl-entries/:id` | `gl_entry:create` at the company, and being the draft's creator |
+| `DELETE /companies/:companyID/gl-entries/:id` | `gl_entry:create` at the company |
+| `POST /companies/:companyID/gl-entries/:id/post` | `gl_entry:post` at the company, and being the draft's creator |
+| `POST /companies/:companyID/gl-entries/:id/reverse` | `gl_entry:reverse` at the company |
 
 #### Scenario: Each route enforces its permission
 - **WHEN** a member lacking the listed permission calls the route

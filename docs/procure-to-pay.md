@@ -16,7 +16,7 @@ A planning aid for the changes that take a purchase order through receipt, bill 
 | # | Change | Status | Depends on |
 |---|---|---|---|
 | 1 | Transaction controls | [Archived](../openspec/changes/archive/2026-11-23-add-transaction-controls/proposal.md) | |
-| 2 | [Ledger foundation](#2-ledger-foundation) | [Implemented](../openspec/changes/add-ledger-foundation/proposal.md) | |
+| 2 | [Ledger foundation](#2-ledger-foundation) | [Implemented](../openspec/changes/archive/2026-11-24-add-ledger-foundation/proposal.md) | |
 | 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | Not started | 1, 2 |
 | 4 | [Receipt](#4-receipt) | Not started | 3 |
 | 5 | [Bill and match](#5-bill-and-match) | Not started | 4 |
