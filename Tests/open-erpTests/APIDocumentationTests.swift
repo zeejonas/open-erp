@@ -26,7 +26,7 @@ struct APIDocumentationTests {
                 #expect(paths["/health"] == nil)
                 #expect(paths["/hello"] == nil)
                 #expect(paths["/"] == nil)
-                #expect(paths.values.reduce(0) { $0 + $1.count } == 82)
+                #expect(paths.values.reduce(0) { $0 + $1.count } == 83)
 
                 // Catch forgotten annotations and silent schema-generation failures on any route.
                 for route in app.routes.all where !["/health", "/docs", "/openapi.json"].contains("/" + route.path.map(\.description).joined(separator: "/")) {
@@ -132,6 +132,9 @@ struct APIDocumentationTests {
                 #expect(Set(problem["required"] as? [String] ?? []) == Set(properties.keys))
                 let approval = try #require(schemas["GetApprovalRequestDTO"]?["properties"] as? [String: Any])
                 #expect(Set(approval.keys) == ["id", "permission", "targetId", "status", "failureReason", "requestedBy", "change", "tracks", "decisions", "createdAt", "updatedAt", "invitation"])
+                // Reflection silently drops the properties after an enum that is not CaseIterable.
+                let catalogEntry = try #require(schemas["ApprovalCatalogEntry"]?["properties"] as? [String: Any])
+                #expect(Set(catalogEntry.keys) == ["permission", "mode", "fields", "companyScope"])
 
                 // Every generated local reference must resolve, including nested DTOs and enums.
                 func checkReferences(_ value: Any) throws {

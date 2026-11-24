@@ -7,7 +7,7 @@ struct InvitationController: RouteCollection {
         routes.post("invitations", "accept", use: self.accept)
             .openAPI(
                 summary: "Accept invitation",
-                description: "Requires a bearer access token and a matching verified email from the identity provider; no existing membership is needed.",
+                description: "Requires a bearer access token and a matching verified email from the identity provider; no existing membership is needed. Returns 409 when the group now requires a second person and none approved the invitation.",
                 body: .type(AcceptInvitationDTO.self),
                 response: .type(AcceptInvitationResponse.self),
                 auth: .bearer()
@@ -18,7 +18,7 @@ struct InvitationController: RouteCollection {
         invitations.post(use: self.create)
             .openAPI(
                 summary: "Create invitation",
-                description: "Requires organization_invitation:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                description: "Requires organization_invitation:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. An invitation into a group that holds a company-level role, or that a policy on a required permission names, always waits for a second person. Returns 409 when no second person holds the permission.",
                 headers: .type(OrganizationHeaders.self),
                 body: .type(CreateInvitationDTO.self),
                 response: .type(CreateInvitationResponse.self),
@@ -124,12 +124,9 @@ struct InvitationController: RouteCollection {
 
                 let organizationID = current.$organization.id
                 if current.isOnboarding, organization.onboardedAt != nil { throw Abort(.conflict) }
-                if let requestID = current.$approvalRequest.id {
-                    guard let approval = try await ApprovalRequest.find(requestID, on: db),
-                        approval.status == ApprovalRequestStatus.applied.rawValue
-                    else {
-                        throw Abort(.conflict, reason: "Invitation is waiting for approval")
-                    }
+                let approval = try await current.$approvalRequest.get(on: db)
+                if let approval, approval.status != ApprovalRequestStatus.applied.rawValue {
+                    throw Abort(.conflict, reason: "Invitation is waiting for approval")
                 }
                 if let groupID = current.$group.id {
                     guard try await AccessGroup.query(on: db, organizationID: organizationID)
@@ -137,6 +134,10 @@ struct InvitationController: RouteCollection {
                         .first() != nil
                     else {
                         throw Abort(.badRequest, reason: "Invitation group is not an active group in this organization")
+                    }
+                    if try await isControlledGroup(in: [groupID], on: db),
+                       try await approval?.hasSecondPersonTrack(on: db) != true {
+                        throw Abort(.conflict, reason: "This group now needs an invitation approved by a second person")
                     }
                 }
 

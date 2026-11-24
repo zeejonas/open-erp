@@ -1,4 +1,5 @@
 import Fluent
+import FluentSQL
 import Vapor
 import VaporToOpenAPI
 
@@ -46,6 +47,16 @@ struct CompanyController: RouteCollection {
                     auth: .bearer()
                 )
                 .problemResponses(.badRequest, .notFound)
+            company.get("access", use: self.access)
+                .openAPI(
+                    summary: "List company access",
+                    description: "Requires company_access:read at the company. Lists active members holding company-level permissions there. Newest membership createdAt first, then membership id ascending. page defaults to 1; per defaults to 25 (maximum 100). Unknown or repeated query parameters return 400.",
+                    query: [.type(ListPage.self), .type(CompanyAccessListFilters.self)],
+                    headers: .type(OrganizationHeaders.self),
+                    response: .type(Page<CompanyAccessDTO>.self),
+                    auth: .bearer()
+                )
+                .problemResponses(.badRequest)
             company.patch(use: self.patch)
                 .openAPI(
                     summary: "Update company",
@@ -99,6 +110,54 @@ struct CompanyController: RouteCollection {
     }
 
     @Sendable
+    func access(req: Request) async throws -> Page<CompanyAccessDTO> {
+        let companyID = try companyID(req: req)
+        try await req.require(.companyAccessRead, at: companyID)
+        let (filters, page) = try req.listParameters(CompanyAccessListFilters.self)
+
+        var permissionsByGroup: [UUID: Set<Permission>] = [:]
+        for grant in try await companyGrants(organizationID: req.organizationID, on: req.db)
+            .filter(Company.self, \.$id == companyID)
+            .all()
+        {
+            if let permission = grant.granted, permission.level == .company {
+                permissionsByGroup[try grant.joined(AccessGroup.self).requireID(), default: []].insert(permission)
+            }
+        }
+        let grantingIDs = Array(permissionsByGroup.keys)
+        let listedIDs = grantingIDs.filter { groupID in
+            filters.permission.map { raw in permissionsByGroup[groupID, default: []].contains { $0.rawValue == raw } } ?? true
+        }
+
+        let members = try await OrganizationUser.query(on: req.db, organizationID: req.organizationID)
+            .join(User.self, on: \OrganizationUser.$user.$id == \User.$id)
+            .filter(.sql(embed: """
+                EXISTS (
+                    SELECT 1 FROM group_members
+                    WHERE group_members.organization_user_id = organization_users.id
+                    AND group_members.group_id = ANY(\(bind: listedIDs))
+                    AND group_members.deleted_at IS NULL
+                )
+                """))
+            .newestFirst(\.$createdAt)
+            .paginate(page)
+        let links = try await GroupMember.query(on: req.db)
+            .filter(\.$organizationUser.$id ~~ members.items.map { try $0.requireID() })
+            .filter(\.$group.$id ~~ grantingIDs)
+            .all()
+        let groupIDs = Dictionary(grouping: links, by: \.$organizationUser.id).mapValues { $0.map(\.$group.id) }
+        return try members.map { member in
+            let groups = groupIDs[try member.requireID()] ?? []
+            return CompanyAccessDTO(
+                userId: member.$user.id,
+                userKind: try member.joined(User.self).kind,
+                permissions: Set(groups.flatMap { permissionsByGroup[$0] ?? [] }).map(\.rawValue).sorted(),
+                groupIds: groups.sorted { $0.uuidString < $1.uuidString }
+            )
+        }
+    }
+
+    @Sendable
     func patch(req: Request) async throws -> ApprovalOutcome<GetCompanyDTO> {
         try req.require(.companyUpdate)
         try PatchCompanyDTO.validate(content: req)
@@ -121,10 +180,15 @@ struct CompanyController: RouteCollection {
         ))
     }
 
-    private func findCompany(req: Request) async throws -> Company {
+    private func companyID(req: Request) throws -> UUID {
         guard let companyID = req.parameters.get("companyID", as: UUID.self) else {
             throw Abort(.badRequest, reason: "Invalid company ID")
         }
+        return companyID
+    }
+
+    private func findCompany(req: Request) async throws -> Company {
+        let companyID = try companyID(req: req)
         guard let company = try await Company.query(on: req.db, organizationID: req.organizationID)
             .filter(\.$id == companyID)
             .first()

@@ -344,6 +344,11 @@ extension OpenERPTests {
             try await expectDatabaseRejection {
                 try await request.update(on: app.db)
             }
+            request.$requestedBy.id = userID
+            request.$requesterOwner.id = userID
+            try await expectDatabaseRejection {
+                try await request.update(on: app.db)
+            }
             try await expectDatabaseRejection {
                 try await request.delete(force: true, on: app.db)
             }
@@ -367,6 +372,19 @@ extension OpenERPTests {
             #expect(advancing.$policyVersion.id == versionID)
             advancing.status = ApprovalTrackStatus.approved.rawValue
             try await advancing.update(on: app.db)
+
+            let secondPerson = ApprovalRequestTrack(
+                organizationID: organizationID,
+                requestID: requestID,
+                policyVersionID: nil,
+                currentStage: 1,
+                status: ApprovalTrackStatus.pending.rawValue
+            )
+            try await secondPerson.save(on: app.db)
+            secondPerson.$policyVersion.id = versionID
+            try await expectDatabaseRejection {
+                try await secondPerson.update(on: app.db)
+            }
 
             let reloaded = try #require(try await ApprovalRequest.find(requestID, on: app.db))
             reloaded.status = ApprovalRequestStatus.applied.rawValue

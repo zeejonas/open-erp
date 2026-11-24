@@ -22,6 +22,15 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
     @OptionalParent(key: "company_id")
     var company: Company?
 
+    @OptionalField(key: "currency")
+    var currency: String?
+
+    @OptionalField(key: "min_amount")
+    var minAmount: Decimal?
+
+    @OptionalField(key: "max_amount")
+    var maxAmount: Decimal?
+
     @Field(key: "current_version")
     var currentVersion: Int
 
@@ -44,6 +53,9 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
         permission: String,
         fields: [String],
         companyID: UUID?,
+        currency: String? = nil,
+        minAmount: Decimal? = nil,
+        maxAmount: Decimal? = nil,
         currentVersion: Int,
         createdByID: UUID?
     ) {
@@ -52,6 +64,9 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
         self.permission = permission
         self.fields = fields
         self.$company.id = companyID
+        self.currency = currency
+        self.minAmount = minAmount
+        self.maxAmount = maxAmount
         self.currentVersion = currentVersion
         self.$createdBy.id = createdByID
     }
@@ -82,6 +97,9 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
             permission: permission,
             fields: fields.sorted(),
             companyId: $company.id,
+            currency: currency,
+            minAmount: minAmount?.description,
+            maxAmount: maxAmount?.description,
             stages: stages
         ).normalized()
     }
@@ -94,6 +112,9 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
             permission: definition.permission,
             fields: definition.fields,
             companyId: definition.companyId,
+            currency: definition.currency,
+            minAmount: definition.minAmount,
+            maxAmount: definition.maxAmount,
             currentVersion: currentVersion,
             stages: definition.stages,
             createdById: $createdBy.id,
@@ -216,6 +237,10 @@ final class ApprovalRequest: Model, @unchecked Sendable {
     @Parent(key: "requested_by")
     var requestedBy: User
 
+    /// The service account's owner at submission; `nil` when a person made the request.
+    @OptionalParent(key: "requester_owner_id")
+    var requesterOwner: User?
+
     @Children(for: \.$request)
     var tracks: [ApprovalRequestTrack]
 
@@ -233,7 +258,8 @@ final class ApprovalRequest: Model, @unchecked Sendable {
         targetID: UUID?,
         change: ProposedChange,
         status: String,
-        requestedByID: UUID
+        requestedByID: UUID,
+        requesterOwnerID: UUID? = nil
     ) {
         self.$organization.id = organizationID
         self.permission = permission
@@ -241,6 +267,7 @@ final class ApprovalRequest: Model, @unchecked Sendable {
         self.change = change
         self.status = status
         self.$requestedBy.id = requestedByID
+        self.$requesterOwner.id = requesterOwnerID
     }
 
     static func query(on db: any Database, organizationID: UUID) -> QueryBuilder<ApprovalRequest> {
@@ -277,8 +304,9 @@ final class ApprovalRequestTrack: Model, @unchecked Sendable {
     @Parent(key: "request_id")
     var request: ApprovalRequest
 
-    @Parent(key: "policy_version_id")
-    var policyVersion: ApprovalPolicyVersion
+    /// `nil` on the second-person track of a controlled change.
+    @OptionalParent(key: "policy_version_id")
+    var policyVersion: ApprovalPolicyVersion?
 
     @Field(key: "current_stage")
     var currentStage: Int
@@ -291,7 +319,7 @@ final class ApprovalRequestTrack: Model, @unchecked Sendable {
 
     init() {}
 
-    init(organizationID: UUID, requestID: UUID, policyVersionID: UUID, currentStage: Int, status: String) {
+    init(organizationID: UUID, requestID: UUID, policyVersionID: UUID?, currentStage: Int, status: String) {
         self.$organization.id = organizationID
         self.$request.id = requestID
         self.$policyVersion.id = policyVersionID
@@ -303,8 +331,8 @@ final class ApprovalRequestTrack: Model, @unchecked Sendable {
         GetApprovalTrackDTO(
             id: id,
             policyVersionId: $policyVersion.id,
-            version: policyVersion.version,
-            definition: policyVersion.definition,
+            version: policyVersion?.version,
+            definition: policyVersion?.definition,
             currentStage: currentStage,
             status: status
         )

@@ -195,6 +195,8 @@ Use **Authorize** to enter an OIDC access token, then supply `X-Organization-ID`
 on organization endpoints. Requests use the same authentication, membership, permission,
 and approval checks as any other API client. “Try it out” executes real API requests.
 Approval-controlled writes may return `202` with an approval request instead of applying immediately.
+Changes that give someone company-level permissions always wait for a second person, so an
+organization needs two people who hold the permission for each such change.
 
 To export the same contract locally without starting a server, configuring OIDC,
 or running Postgres:
@@ -259,6 +261,7 @@ accept those cookies, or require clients to access its database. Use HTTPS in de
 | `/platform/organizations` and its subroutes | Yes | No | Platform administrator |
 | `POST /invitations/accept` | Yes | No | Valid invitation and verified matching email; user binding may be created here |
 | `POST /auth/logout` | Yes | Forbidden | Standard JWT validation; user binding and membership unnecessary |
+| `GET /companies/:companyID/access` | Yes | Required | `company_access:read` at that company |
 | `GET /approval-requests/awaiting-me` | Yes | Required | Active membership. Results include only pending requests the caller can approve. |
 | Organization, company, user, membership, role, group and approval routes | Yes | Required | Active membership and the route's stated ERP permission |
 
@@ -405,7 +408,8 @@ working immediately.
 `POST /service-accounts/:id/disable` blocks the account on its next request, even
 with an unexpired token, and never waits for approval. Re-enabling uses `PATCH`
 with `enabled: true`, which approval policies can gate. Registering, updating and
-deleting can also require approval.
+deleting can also require approval. Neither an account nor its owner can approve the
+other's requests.
 
 Service accounts cannot use `/me`, accept invitations, or appear in `GET /users`.
 They never count toward the rule that keeps at least one organization
@@ -416,8 +420,6 @@ be granted. That includes approving requests and managing membership. Your
 organization should:
 
 - Grant each integration the smallest set of permissions it needs.
-- Keep an account's owner out of the approver groups for writes that account
-  submits. Otherwise the owner can approve the integration's changes.
 - Review accounts regularly with `GET /service-accounts`. It shows each account's
   owner, enabled state and `lastUsedAt`, which updates at most once a day. Disable
   or delete accounts that have gone unused or whose owner has left.

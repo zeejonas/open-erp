@@ -206,8 +206,12 @@ enum ApprovalActions {
             return try await db.auditedTransaction(context.forApproval(requestID)) { database in
                 let approval = try await lockApprovalRequest(requestID, organizationID: organizationID, on: database)
                 try requirePending(approval)
-                if let actorID, actorID == approval.$requestedBy.id {
+                if let actorID, try await approval.isRequester(actorID, on: database) {
                     throw Abort(.forbidden, reason: "A requester cannot override their own request")
+                }
+                let needsSecondPerson = try await approval.hasSecondPersonTrack(on: database)
+                if needsSecondPerson || Permission(rawValue: approval.permission)?.approvalMode == .required {
+                    throw Abort(.conflict, reason: "This request cannot be overridden; it needs another approver")
                 }
                 let decision = NewDecision(
                     trackID: nil,
@@ -228,6 +232,54 @@ enum ApprovalActions {
     }
 }
 
+/// Writes the request, its created event, and one track per policy. A policy with no stages is approved from the start.
+func createRequest(
+    for change: ProposedChange,
+    permission: Permission,
+    policies: [ApprovalPolicy],
+    requesterID: UUID,
+    organizationID: UUID,
+    on db: any Database
+) async throws -> ApprovalRequest {
+    let requesterOwnerID = try await ServiceAccount.query(on: db, organizationID: organizationID)
+        .filter(\.$id == requesterID).first()?.$owner.id
+    let approval = ApprovalRequest(
+        organizationID: organizationID,
+        permission: permission.rawValue,
+        targetID: change.targetID,
+        change: change,
+        status: ApprovalRequestStatus.pending.rawValue,
+        requestedByID: requesterID,
+        requesterOwnerID: requesterOwnerID
+    )
+    try await approval.save(on: db)
+    let requestID = try approval.requireID()
+    let context = try await db.requireSQL().raw("SELECT current_setting('audit.context') AS context").first()
+    if let json = try context?.decode(column: "context", as: String.self) {
+        let attribution = try JSONDecoder().decode(AuditContext.self, from: Data(json.utf8))
+        try await db.setAuditContext(attribution.forApproval(requestID))
+    }
+    try await approval.emit(.approvalRequestCreated, on: db)
+    for policy in policies {
+        guard let version = try await ApprovalPolicyVersion.query(on: db)
+            .filter(\.$policy.$id == policy.requireID())
+            .filter(\.$version == policy.currentVersion)
+            .first()
+        else {
+            throw Abort(.internalServerError, reason: "Approval policy is missing its current version")
+        }
+        try await ApprovalRequestTrack(
+            organizationID: organizationID,
+            requestID: requestID,
+            policyVersionID: try version.requireID(),
+            currentStage: version.definition.stages.isEmpty ? 0 : 1,
+            status: version.definition.stages.isEmpty
+                ? ApprovalTrackStatus.approved.rawValue : ApprovalTrackStatus.pending.rawValue
+        ).save(on: db)
+    }
+    return approval
+}
+
 private func submitOrHold(
     _ change: ProposedChange,
     requesterID: UUID,
@@ -240,7 +292,8 @@ private func submitOrHold(
         .filter(\.$permission ~~ change.gatingPermissions.map(\.rawValue))
         .all()
     let matches = policies.filter { $0.matches(changedFields: changed, companyIDs: companyIDs) }
-    if matches.isEmpty {
+    let controlled = try await change.isControlled(organizationID: organizationID, on: db)
+    if matches.isEmpty && !controlled {
         let result = try await change.apply(on: db, actorID: requesterID, organizationID: organizationID)
         return (result, nil)
     }
@@ -255,34 +308,23 @@ private func submitOrHold(
         stored = .organizationInvitationCreate(draft)
     }
 
-    let approval = ApprovalRequest(
+    let approval = try await createRequest(
+        for: stored,
+        permission: stored.permission,
+        policies: matches,
+        requesterID: requesterID,
         organizationID: organizationID,
-        permission: stored.permission.rawValue,
-        targetID: stored.targetID,
-        change: stored,
-        status: ApprovalRequestStatus.pending.rawValue,
-        requestedByID: requesterID
+        on: db
     )
-    try await approval.save(on: db)
     let requestID = try approval.requireID()
-    let context = try await db.requireSQL().raw("SELECT current_setting('audit.context') AS context").first()
-    if let json = try context?.decode(column: "context", as: String.self) {
-        let attribution = try JSONDecoder().decode(AuditContext.self, from: Data(json.utf8))
-        try await db.setAuditContext(attribution.forApproval(requestID))
-    }
-    try await approval.emit(.approvalRequestCreated, on: db)
-    for policy in matches {
-        guard let version = try await ApprovalPolicyVersion.query(on: db)
-            .filter(\.$policy.$id == policy.requireID())
-            .filter(\.$version == policy.currentVersion)
-            .first()
-        else {
-            throw Abort(.internalServerError, reason: "Approval policy is missing its current version")
+    if controlled {
+        guard try await approval.hasEligibleSecondPerson(on: db) else {
+            throw Abort(.conflict, reason: "This change needs approval from a second person with \(approval.permission)")
         }
         try await ApprovalRequestTrack(
             organizationID: organizationID,
             requestID: requestID,
-            policyVersionID: try version.requireID(),
+            policyVersionID: nil,
             currentStage: 1,
             status: ApprovalTrackStatus.pending.rawValue
         ).save(on: db)
@@ -311,7 +353,8 @@ private struct EligibleTrack {
     var trackID: UUID
     var stage: Int
     var qualifyingGroupIDs: [UUID]
-    var definition: ApprovalPolicyDefinition
+    /// `nil` in a second-person track, which one approval completes.
+    var definition: ApprovalPolicyDefinition?
 }
 
 private func recordApprovals(
@@ -340,21 +383,11 @@ private func recordApprovals(
         )
         try await decision.insert(for: approval, on: db)
         recorded.append(decision)
-        let approvals = try await ApprovalDecision.query(on: db)
-            .filter(\.$track.$id == item.trackID)
-            .filter(\.$stage == item.stage)
-            .filter(\.$kind == ApprovalDecisionKind.approve.rawValue)
-            .all()
-        let stage = try stageSlots(item.definition, stage: item.stage)
-        let complete = stageIsComplete(
-            approvers: approvals.map { Set($0.qualifyingGroupIDs) },
-            slots: stage.map { (groupID: $0.groupId, required: $0.required) }
-        )
-        if complete {
+        if try await isStageComplete(item, on: db) {
             guard let track = try await ApprovalRequestTrack.find(item.trackID, on: db) else {
                 throw Abort(.internalServerError, reason: "Approval track disappeared")
             }
-            if item.stage >= item.definition.stages.count {
+            if item.stage >= item.definition?.stages.count ?? 1 {
                 track.status = ApprovalTrackStatus.approved.rawValue
             } else {
                 track.currentStage = item.stage + 1
@@ -365,6 +398,19 @@ private func recordApprovals(
     return recorded
 }
 
+private func isStageComplete(_ item: EligibleTrack, on db: any Database) async throws -> Bool {
+    guard let definition = item.definition else { return true }
+    let approvals = try await ApprovalDecision.query(on: db)
+        .filter(\.$track.$id == item.trackID)
+        .filter(\.$stage == item.stage)
+        .filter(\.$kind == ApprovalDecisionKind.approve.rawValue)
+        .all()
+    return stageIsComplete(
+        approvers: approvals.map { Set($0.qualifyingGroupIDs) },
+        slots: try stageSlots(definition, stage: item.stage).map { (groupID: $0.groupId, required: $0.required) }
+    )
+}
+
 private func eligibleTracks(
     _ approval: ApprovalRequest,
     userID: UUID,
@@ -372,7 +418,7 @@ private func eligibleTracks(
     approving: Bool,
     on db: any Database
 ) async throws -> [EligibleTrack] {
-    if approval.$requestedBy.id == userID {
+    if try await approval.isRequester(userID, on: db) {
         return []
     }
     let groups = try await activeGroupIDs(userID: userID, organizationID: organizationID, on: db)
@@ -383,9 +429,7 @@ private func eligibleTracks(
         .all()
     var eligible: [EligibleTrack] = []
     for track in tracks {
-        let definition = track.policyVersion.definition
-        let slots = try stageSlots(definition, stage: track.currentStage)
-        let qualifying = groups.intersection(Set(slots.map(\.groupId)))
+        let qualifying = try await qualifyingGroups(track, of: approval, userID: userID, groups: groups, on: db)
         guard !qualifying.isEmpty else { continue }
         if approving {
             let already = try await ApprovalDecision.query(on: db)
@@ -399,7 +443,7 @@ private func eligibleTracks(
             trackID: try track.requireID(),
             stage: track.currentStage,
             qualifyingGroupIDs: qualifying.sorted { $0.uuidString < $1.uuidString },
-            definition: definition
+            definition: track.policyVersion?.definition
         ))
     }
     return eligible
@@ -414,12 +458,26 @@ func isCurrentApprover(_ approval: ApprovalRequest, userID: UUID, on db: any Dat
         .with(\.$policyVersion)
         .all()
     for track in tracks {
-        let slots = (try? stageSlots(track.policyVersion.definition, stage: track.currentStage)) ?? []
-        if !groups.isDisjoint(with: Set(slots.map(\.groupId))) {
+        let qualifying = try await qualifyingGroups(track, of: approval, userID: userID, groups: groups, on: db)
+        if !qualifying.isEmpty {
             return true
         }
     }
     return false
+}
+
+/// The caller's groups that count toward the track's current stage.
+private func qualifyingGroups(
+    _ track: ApprovalRequestTrack,
+    of approval: ApprovalRequest,
+    userID: UUID,
+    groups: Set<UUID>,
+    on db: any Database
+) async throws -> Set<UUID> {
+    guard let definition = track.policyVersion?.definition else {
+        return try await approval.secondPersonGroups(for: userID, on: db)
+    }
+    return groups.intersection(try stageSlots(definition, stage: track.currentStage).map(\.groupId))
 }
 
 private func stageSlots(_ definition: ApprovalPolicyDefinition, stage: Int) throws -> [ApprovalSlotDTO] {
@@ -444,24 +502,44 @@ private func applyApproved(
     on db: any Database
 ) async throws {
     do {
-        let requesterID = approval.$requestedBy.id
-        let organizationID = approval.$organization.id
-        guard try await isActiveMember(userID: requesterID, organizationID: organizationID, on: db) else {
-            throw Abort(.forbidden, reason: "Requester is no longer an active member")
-        }
-        let permissions = try await loadPermissions(userID: requesterID, organizationID: organizationID, on: db)
-        guard let permission = Permission(rawValue: approval.permission), permissions.contains(permission) else {
-            throw Abort(.forbidden, reason: "Requester no longer holds \(approval.permission)")
-        }
-        try await approval.change.authorizeWebhook(requesterID: requesterID, organizationID: organizationID, on: db)
-        try await approval.change.check(on: db, organizationID: organizationID)
-        _ = try await approval.change.apply(on: db, actorID: requesterID, organizationID: organizationID)
-        approval.status = ApprovalRequestStatus.applied.rawValue
-        try await approval.save(on: db)
-        try await approval.emit(.approvalRequestApplied, on: db)
+        try await applyChange(of: approval, on: db)
     } catch let abort as any AbortError {
         throw ApprovalApplyFailure(reason: abort.reason, decisions: decisions, actorID: actorID)
     }
+}
+
+func applyChange(of approval: ApprovalRequest, on db: any Database) async throws {
+    let requesterID = approval.$requestedBy.id
+    let organizationID = approval.$organization.id
+    guard try await isActiveMember(userID: requesterID, organizationID: organizationID, on: db) else {
+        throw Abort(.forbidden, reason: "Requester is no longer an active member")
+    }
+    guard let permission = Permission(rawValue: approval.permission),
+          try await requesterHolds(permission, for: approval, on: db)
+    else {
+        throw Abort(.forbidden, reason: "Requester no longer holds \(approval.permission)")
+    }
+    try await approval.change.authorizeWebhook(requesterID: requesterID, organizationID: organizationID, on: db)
+    try await approval.change.check(on: db, organizationID: organizationID)
+    if try await approval.change.isControlled(organizationID: organizationID, on: db),
+       try await !approval.hasSecondPersonTrack(on: db) {
+        throw Abort(.conflict, reason: "This change now needs approval from a second person; submit it again")
+    }
+    _ = try await approval.change.apply(on: db, actorID: requesterID, organizationID: organizationID)
+    approval.status = ApprovalRequestStatus.applied.rawValue
+    try await approval.save(on: db)
+    try await approval.emit(.approvalRequestApplied, on: db)
+}
+
+private func requesterHolds(_ permission: Permission, for approval: ApprovalRequest, on db: any Database) async throws -> Bool {
+    let requesterID = approval.$requestedBy.id
+    let organizationID = approval.$organization.id
+    guard permission.level == .company else {
+        return try await loadPermissions(userID: requesterID, organizationID: organizationID, on: db).contains(permission)
+    }
+    let companyIDs = try await approval.change.companyContext(on: db)
+    let held = try await loadCompanyPermissions(userID: requesterID, organizationID: organizationID, on: db)
+    return !companyIDs.isEmpty && companyIDs.allSatisfy { held[$0]?.contains(permission) == true }
 }
 
 private func recordFailure(
@@ -529,6 +607,18 @@ private func lockApprovalRequest(
 }
 
 extension ApprovalRequest {
+    /// A person and the service accounts they own count as one requester.
+    /// The owner at submission still counts after the account is reassigned.
+    func isRequester(_ userID: UUID, on db: any Database) async throws -> Bool {
+        let requesterID = $requestedBy.id
+        let accounts = try await ServiceAccount.query(on: db, organizationID: $organization.id)
+            .filter(\.$id ~~ [userID, requesterID])
+            .all()
+        let owners = try Dictionary(uniqueKeysWithValues: accounts.map { (try $0.requireID(), $0.$owner.id) })
+        let person = owners[userID] ?? userID
+        return person == owners[requesterID] ?? requesterID || person == $requesterOwner.id
+    }
+
     func detailedDTO(
         on db: any Database,
         invitation: CreateInvitationResponse? = nil

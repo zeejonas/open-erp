@@ -438,13 +438,15 @@ extension OpenERPTests {
                 authorize(&req, token: adminToken, organizationID: orgAID)
                 try req.content.encode(AddGroupRoleDTO(roleId: try #require(companyRoleID)))
             }, afterResponse: { res async in
-                #expect(res.status == .ok)
+                // Attaching a company-level role needs a second person.
+                #expect(res.status == .conflict)
             })
+            #expect(try await ApprovalRequest.query(on: app.db).count() == 0)
             try await app.testing().test(.GET, "groups/\(group)", beforeRequest: { req in
                 authorize(&req, token: adminToken, organizationID: orgAID)
             }, afterResponse: { res async throws in
                 let body = try res.content.decode(GetGroupDTO.self)
-                #expect(Set(body.roleIds) == [viewerRole, try #require(companyRoleID)])
+                #expect(body.roleIds == [viewerRole])
             })
 
             let foreignRole = Role(organizationID: orgBID, name: "Foreign", level: .organization, createdByID: nil)

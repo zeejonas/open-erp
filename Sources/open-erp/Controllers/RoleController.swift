@@ -50,7 +50,7 @@ struct RoleController: RouteCollection {
             role.patch(use: self.patch)
                 .openAPI(
                     summary: "Update role",
-                    description: "Requires role:update. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                    description: "Requires role:update. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A change to a company-level role always waits for a second person. Returns 409 when no second person holds the permission.",
                     headers: .type(OrganizationHeaders.self),
                     body: .type(PatchRoleDTO.self),
                     response: .type(GetRoleDTO.self),

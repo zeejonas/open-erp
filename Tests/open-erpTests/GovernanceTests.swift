@@ -12,7 +12,7 @@ extension OpenERPTests {
                 subject: "admin", permissions: Permission.allCases)
             try await OrganizationUser(organizationID: second, userID: user.requireID(), createdByID: user.id).create(on: app.db)
             let token = try await signAccessToken(on: app, subject: "admin")
-            let expected = Permission.allCases.map(\.rawValue).sorted()
+            let expected = Permission.organizationLevel.map(\.rawValue).sorted()
             for (organization, permissions) in [(first, expected), (second, [])] {
                 try await authorizedGet(app, "me/access", token: token, organizationID: organization) { res async throws in
                     #expect(res.status == .ok)
@@ -116,7 +116,7 @@ extension OpenERPTests {
 
             try await authorizedGet(app, "me/access", token: memberToken, organizationID: id) { res async throws in
                 #expect(res.status == .ok)
-                #expect(try res.content.decode(CallerAccessDTO.self).permissions.count == Permission.allCases.count)
+                #expect(try res.content.decode(CallerAccessDTO.self).permissions.count == Permission.organizationLevel.count)
             }
             try await authorizedGet(app, "companies", token: platformToken, organizationID: id) { res async throws in
                 #expect(res.status == .forbidden)

@@ -13,8 +13,10 @@ private let duplicatePolicy = "An approval policy with this name already exists"
 extension ProposedChange {
     func check(on db: any Database, organizationID: UUID) async throws {
         switch self {
-        case .organizationUserDelete, .groupMemberDelete, .groupRoleDelete,
-             .roleUpdate, .approvalPolicyCreate, .approvalPolicyUpdate:
+        case .organizationUserDelete, .organizationInvitationCreate, .roleUpdate, .roleDelete, .groupDelete,
+             .groupMemberCreate, .groupMemberDelete, .groupRoleCreate, .groupRoleDelete,
+             .groupCompanyCreate, .groupCompanyDelete, .serviceAccountUpdate,
+             .approvalPolicyCreate, .approvalPolicyUpdate, .approvalPolicyDelete:
             _ = try await lockOrganization(organizationID, on: db)
         default:
             break
@@ -159,12 +161,18 @@ extension ProposedChange {
             try throwIfStale(changed.contains("name") && current.name != before.normalized().name)
             try throwIfStale(changed.contains("fields") && Set(current.fields) != Set(before.normalized().fields))
             try throwIfStale(changed.contains("companyId") && current.companyId != before.normalized().companyId)
+            try throwIfStale(changed.contains("currency") && current.currency != before.normalized().currency)
+            try throwIfStale(changed.contains("minAmount") && current.minAmount != before.normalized().minAmount)
+            try throwIfStale(changed.contains("maxAmount") && current.maxAmount != before.normalized().maxAmount)
             try throwIfStale(changed.contains("stages") && current.stages != before.normalized().stages)
             let after = after.normalized()
             var result = current
             if changed.contains("name") { result.name = after.name }
             if changed.contains("fields") { result.fields = after.fields }
             if changed.contains("companyId") { result.companyId = after.companyId }
+            if changed.contains("currency") { result.currency = after.currency }
+            if changed.contains("minAmount") { result.minAmount = after.minAmount }
+            if changed.contains("maxAmount") { result.maxAmount = after.maxAmount }
             if changed.contains("stages") { result.stages = after.stages }
             try await validatePolicy(result, on: db, organizationID: organizationID)
         case .approvalPolicyDelete(let id, _):
@@ -417,6 +425,9 @@ extension ProposedChange {
                     permission: definition.permission,
                     fields: definition.fields,
                     companyID: definition.companyId,
+                    currency: definition.currency,
+                    minAmount: definition.minAmount.flatMap(Decimal.init(amount:)),
+                    maxAmount: definition.maxAmount.flatMap(Decimal.init(amount:)),
                     currentVersion: 1,
                     createdByID: actorID
                 )
@@ -452,6 +463,18 @@ extension ProposedChange {
             if changed.contains("companyId") {
                 policy.$company.id = after.companyId
                 result.companyId = after.companyId
+            }
+            if changed.contains("currency") {
+                policy.currency = after.currency
+                result.currency = after.currency
+            }
+            if changed.contains("minAmount") {
+                policy.minAmount = after.minAmount.flatMap(Decimal.init(amount:))
+                result.minAmount = after.minAmount
+            }
+            if changed.contains("maxAmount") {
+                policy.maxAmount = after.maxAmount.flatMap(Decimal.init(amount:))
+                result.maxAmount = after.maxAmount
             }
             if changed.contains("stages") {
                 try await replacePolicySlots(for: policy, stages: after.stages, actorID: actorID, on: db)

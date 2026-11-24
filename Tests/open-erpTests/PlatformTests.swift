@@ -64,7 +64,7 @@ extension OpenERPTests {
             let viewerRole = try #require(roles.first { $0.templateKey == "org_viewer" })
             #expect(adminRole.name == "Organization Administrator")
             let adminPermissions = Set(adminRole.permissionGrants.map(\.permission))
-            #expect(adminPermissions == Set(Permission.allCases.map(\.rawValue)))
+            #expect(adminPermissions == Set(Permission.organizationLevel.map(\.rawValue)))
             #expect(adminPermissions.contains(Permission.approvalOverrideCreate.rawValue))
             #expect(viewerRole.name == "Organization Viewer")
             let viewerPermissions = Set(viewerRole.permissionGrants.map(\.permission))

@@ -100,7 +100,8 @@ func createMember(
             createdByID: try user.requireID()
         )
         try await role.save(on: db)
-        for permission in permissions {
+        // An organization-level role cannot hold company-level permissions.
+        for permission in permissions where permission.level == .organization {
             try await RolePermission(organizationID: organizationID, roleID: try role.requireID(), permission: permission.rawValue).save(on: db)
         }
         let group = AccessGroup(

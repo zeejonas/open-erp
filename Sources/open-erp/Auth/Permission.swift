@@ -54,10 +54,17 @@ enum Permission: String, Codable, CaseIterable, Sendable {
     case serviceAccountUpdate = "service_account:update"
     case serviceAccountDelete = "service_account:delete"
     case serviceAccountDisable = "service_account:disable"
+    case companyAccessRead = "company_access:read"
 
-    /// Every permission shipped in this change is organization-wide.
-    /// Company-scoped permissions arrive with company-level enforcement.
-    var level: RoleLevel { .organization }
+    var level: RoleLevel {
+        switch self {
+        case .companyAccessRead: .company
+        default: .organization
+        }
+    }
+
+    static let organizationLevel = allCases.filter { $0.level == .organization }
+    static let companyLevel = allCases.filter { $0.level == .company }
 
     var isRead: Bool { rawValue.hasSuffix(":read") }
 }
@@ -72,15 +79,15 @@ struct RoleTemplate: Sendable {
         key: "org_admin",
         name: "Organization Administrator",
         level: .organization,
-        permissions: Permission.allCases.filter { $0.level == .organization }
+        permissions: Permission.organizationLevel
     )
 
     static let organizationViewer = RoleTemplate(
         key: "org_viewer",
         name: "Organization Viewer",
         level: .organization,
-        permissions: Permission.allCases.filter {
-            $0.level == .organization && $0.isRead && $0 != .webhookPayloadRead && $0 != .webhookSecretRead
+        permissions: Permission.organizationLevel.filter {
+            $0.isRead && $0 != .webhookPayloadRead && $0 != .webhookSecretRead
         }
     )
 
