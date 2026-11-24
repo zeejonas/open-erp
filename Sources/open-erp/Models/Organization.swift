@@ -72,6 +72,9 @@ final class Company: Model, @unchecked Sendable {
     @Field(key: "name")
     var name: String
 
+    @Field(key: "base_currency")
+    var baseCurrency: String
+
     @Parent(key: "organization_id")
     var organization: Organization
 
@@ -88,9 +91,10 @@ final class Company: Model, @unchecked Sendable {
 
     init() {}
 
-    init(code: String, name: String, organizationID: UUID, createdBy: User?, updatedBy: User?, deletedBy: User?) {
+    init(code: String, name: String, baseCurrency: String, organizationID: UUID, createdBy: User?, updatedBy: User?, deletedBy: User?) {
         self.code = code
         self.name = name
+        self.baseCurrency = baseCurrency
         self.$organization.id = organizationID
         self.$createdBy.id = createdBy?.id
         self.$updatedBy.id = updatedBy?.id
@@ -100,7 +104,8 @@ final class Company: Model, @unchecked Sendable {
     func toCreateDTO() -> CreateCompanyDTO {
         .init(
             code: self.code,
-            name: self.name
+            name: self.name,
+            baseCurrency: self.baseCurrency
         )
     }
 
@@ -109,6 +114,7 @@ final class Company: Model, @unchecked Sendable {
             id: self.id,
             code: self.code,
             name: self.name,
+            baseCurrency: self.baseCurrency,
             organizationId: self.$organization.id,
             createdById: self.$createdBy.id,
             updatedById: self.$updatedBy.id,

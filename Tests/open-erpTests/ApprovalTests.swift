@@ -44,8 +44,13 @@ extension OpenERPTests {
                 "approval_policy:create", "approval_policy:update", "approval_policy:delete",
                 "webhook_subscription:create", "webhook_subscription:update", "webhook_subscription:delete",
                 "service_account:create", "service_account:update", "service_account:delete",
+                "gl_account:create", "gl_account:update", "fiscal_period:create",
+                "fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse",
             ])
-            #expect(entries.allSatisfy { $0.mode == .optional })
+            let required: Set<String> = ["fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse"]
+            #expect(Set(entries.filter { $0.mode == .required }.map(\.permission)) == required)
+            #expect(Set(entries.filter { $0.mode == .optional }.map(\.permission)) == permissions.subtracting(required))
+            #expect(entries.first { $0.permission == "gl_account:update" }?.fields == ["code", "name", "active"])
             #expect(entries.first { $0.permission == Permission.webhookSubscriptionUpdate.rawValue }?.fields == ["name", "url", "eventTypes", "companyIds", "enabled", "rotateSecret"])
             #expect(entries.first { $0.permission == "organization:update" }?.fields == ["code", "name"])
             #expect(entries.first { $0.permission == "company:update" }?.fields == ["code", "name"])
@@ -53,13 +58,13 @@ extension OpenERPTests {
             #expect(entries.first { $0.permission == "group:update" }?.fields == ["name"])
             #expect(entries.first { $0.permission == "approval_policy:update" }?.fields == ["name", "fields", "companyId", "currency", "minAmount", "maxAmount", "stages"])
             let scoped = Set(entries.filter(\.companyScope).map(\.permission))
-            #expect(scoped == [
+            #expect(scoped == Set([
                 "company:update", "company:delete",
                 "group:update", "group:delete",
                 "group_member:create", "group_member:delete",
                 "group_role:create", "group_role:delete",
-                "group_company:create", "group_company:delete",
-            ])
+                "group_company:create", "group_company:delete", "fiscal_period:create",
+            ]).union(required))
         }
     }
 
@@ -765,11 +770,16 @@ extension OpenERPTests {
             let heldCreate = try await api(
                 app, .POST, "companies",
                 token: clerk.token, organizationID: orgID,
-                json: try json(CreateCompanyDTO(code: "TAKEN", name: "Taken Co"))
+                json: try json(CreateCompanyDTO(code: "TAKEN", name: "Taken Co", baseCurrency: "EUR"))
             )
             try requireStatus(heldCreate, .accepted)
             let createRequest = try heldRequest(heldCreate)
-            let rival = Company(code: "TAKEN", name: "Already", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil)
+            guard case .companyCreate(let creation) = createRequest.change else {
+                Issue.record("Expected company creation snapshot")
+                return
+            }
+            #expect(creation.baseCurrency == "EUR")
+            let rival = Company(code: "TAKEN", name: "Already", baseCurrency: "USD", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil)
             try await rival.save(on: app.db)
             let failedCreate = try await approve(app, tenant: tenant, requestID: createRequest.id, member: approvers.members[0])
             #expect(failedCreate.status == "failed")
@@ -781,7 +791,7 @@ extension OpenERPTests {
             )
             try requireStatus(racePolicy, .ok)
             let raceCompany = Company(
-                code: "RACE", name: "Race start", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
+                code: "RACE", name: "Race start", baseCurrency: "USD", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
             )
             try await raceCompany.save(on: app.db)
             let raceID = try raceCompany.requireID()
@@ -802,7 +812,7 @@ extension OpenERPTests {
             )
             try requireStatus(lostPolicy, .ok)
             let lostCompany = Company(
-                code: "LOST", name: "Still", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
+                code: "LOST", name: "Still", baseCurrency: "USD", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
             )
             try await lostCompany.save(on: app.db)
             let lostID = try lostCompany.requireID()
@@ -1326,7 +1336,7 @@ private func makeCompany(_ app: Application, tenant: Tenant, code: String, name:
     let response = try await api(
         app, .POST, "companies",
         token: tenant.admin.token, organizationID: tenant.organizationID,
-        json: try json(CreateCompanyDTO(code: code, name: name))
+        json: try json(CreateCompanyDTO(code: code, name: name, baseCurrency: "USD"))
     )
     try requireStatus(response, .ok)
     return try response.content.decode(GetCompanyDTO.self)

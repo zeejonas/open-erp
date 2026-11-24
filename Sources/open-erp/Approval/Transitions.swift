@@ -10,17 +10,8 @@ struct Transition {
     var amount: Decimal
     var currency: String
 
-    enum Outcome {
-        case rejected
-        case allowed([ApprovalPolicy])
-        case held([ApprovalPolicy])
-    }
-
-    /// Needs active policies with their slots loaded. Every matching policy applies, so none loosens another.
-    func evaluate(_ policies: [ApprovalPolicy]) -> Outcome {
-        let matches = policies.filter(isMatched)
-        if matches.isEmpty { return .rejected }
-        return matches.allSatisfy(\.slots.isEmpty) ? .allowed(matches) : .held(matches)
+    func matchingPolicies(_ policies: [ApprovalPolicy]) -> [ApprovalPolicy] {
+        policies.filter(isMatched)
     }
 
     private func isMatched(by policy: ApprovalPolicy) -> Bool {
@@ -44,19 +35,14 @@ func submitTransition(
     on db: any Database
 ) async throws -> GetApprovalRequestDTO {
     let organizationID = transition.organizationID
+    try await change.check(on: db, organizationID: organizationID)
     let policies = try await ApprovalPolicy.query(on: db, organizationID: organizationID)
         .filter(\.$permission == transition.permission.rawValue)
-        .with(\.$slots)
         .all()
-    let matches: [ApprovalPolicy]
-    let isAllowed: Bool
-    switch transition.evaluate(policies) {
-    case .rejected:
+    let matches = transition.matchingPolicies(policies)
+    guard !matches.isEmpty else {
         throw Abort(.conflict, reason: "No approval policy on \(transition.permission.rawValue) covers this transition")
-    case .allowed(let policies): (matches, isAllowed) = (policies, true)
-    case .held(let policies): (matches, isAllowed) = (policies, false)
     }
-    try await change.check(on: db, organizationID: organizationID)
     let approval = try await createRequest(
         for: change,
         permission: transition.permission,
@@ -65,7 +51,8 @@ func submitTransition(
         organizationID: organizationID,
         on: db
     )
-    if isAllowed {
+    // Use the same immutable policy versions for execution and evidence.
+    if try await pendingTrackCount(approval, on: db) == 0 {
         try await applyChange(of: approval, on: db)
     }
     return try await approval.detailedDTO(on: db)

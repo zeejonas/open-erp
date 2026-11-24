@@ -136,7 +136,7 @@ extension OpenERPTests {
             })
             try await app.testing().test(.POST, "companies", beforeRequest: { req in
                 authorize(&req, token: cfoToken, organizationID: orgID)
-                try req.content.encode(CreateCompanyDTO(code: "EAST", name: "Acme East"))
+                try req.content.encode(CreateCompanyDTO(code: "EAST", name: "Acme East", baseCurrency: "USD"))
             }, afterResponse: { res async in
                 #expect(res.status == .ok)
             })

@@ -99,7 +99,7 @@ struct CompanyController: RouteCollection {
         try req.require(.companyCreate)
         try CreateCompanyDTO.validate(content: req)
         let dto = try req.content.decode(CreateCompanyDTO.self)
-        return try await req.approvals.submit(.companyCreate(CodeNameSnapshot(code: dto.code, name: dto.name)))
+        return try await req.approvals.submit(.companyCreate(.init(code: dto.code, name: dto.name, baseCurrency: dto.baseCurrency)))
     }
 
     @Sendable

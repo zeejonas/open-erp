@@ -488,7 +488,7 @@ private func stageSlots(_ definition: ApprovalPolicyDefinition, stage: Int) thro
     return definition.stages[index].slots
 }
 
-private func pendingTrackCount(_ approval: ApprovalRequest, on db: any Database) async throws -> Int {
+func pendingTrackCount(_ approval: ApprovalRequest, on db: any Database) async throws -> Int {
     try await ApprovalRequestTrack.query(on: db)
         .filter(\.$request.$id == approval.requireID())
         .filter(\.$status == ApprovalTrackStatus.pending.rawValue)

@@ -87,6 +87,9 @@ extension ProposedChange: OpenAPIType {
             properties: [
                 "permission": .string,
                 "targetId": .string(format: "uuid"),
+                "companyId": .string(format: "uuid"),
+                "revision": .integer,
+                "postingDate": .string(format: "date"),
                 "before": .dictionary(of: .any),
                 "after": .dictionary(of: .any),
             ],
@@ -105,7 +108,7 @@ extension GetApprovalRequestDTO: WithExample {
             status: ApprovalRequestStatus.pending.rawValue,
             failureReason: nil,
             requestedBy: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)),
-            change: .companyCreate(.init(code: "ACME", name: "Example Company")),
+            change: .companyCreate(.init(code: "ACME", name: "Example Company", baseCurrency: "USD")),
             tracks: [],
             decisions: [],
             createdAt: nil,

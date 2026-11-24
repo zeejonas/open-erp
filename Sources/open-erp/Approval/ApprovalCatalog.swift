@@ -20,13 +20,15 @@ enum ApprovalMode: String, Codable, CaseIterable, Sendable {
 extension Permission {
     var approvalMode: ApprovalMode {
         switch self {
+        case .fiscalPeriodClose, .fiscalPeriodReopen, .glEntryPost, .glEntryReverse:
+            .required
         case .organizationUpdate, .organizationDelete, .companyCreate, .companyUpdate, .companyDelete,
              .organizationUserDelete, .organizationInvitationCreate, .organizationInvitationDelete,
              .roleCreate, .roleUpdate, .roleDelete, .groupCreate, .groupUpdate, .groupDelete,
              .groupMemberCreate, .groupMemberDelete, .groupRoleCreate, .groupRoleDelete,
              .groupCompanyCreate, .groupCompanyDelete, .approvalPolicyCreate, .approvalPolicyUpdate,
              .approvalPolicyDelete, .webhookSubscriptionCreate, .webhookSubscriptionUpdate, .webhookSubscriptionDelete,
-             .serviceAccountCreate, .serviceAccountUpdate, .serviceAccountDelete:
+             .serviceAccountCreate, .serviceAccountUpdate, .serviceAccountDelete, .glAccountCreate, .glAccountUpdate, .fiscalPeriodCreate:
             .optional
         default: .never
         }
@@ -56,6 +58,7 @@ enum ApprovalCatalog {
     static let companyScoped: Set<Permission> = [
         .companyUpdate,
         .companyDelete,
+        .fiscalPeriodCreate,
         .groupUpdate,
         .groupDelete,
         .groupMemberCreate,
@@ -69,6 +72,7 @@ enum ApprovalCatalog {
     static let updateFields: [Permission: [String]] = [
         .organizationUpdate: ["code", "name"],
         .companyUpdate: ["code", "name"],
+        .glAccountUpdate: ["code", "name", "active"],
         .roleUpdate: ["name", "permissions"],
         .groupUpdate: ["name"],
         .approvalPolicyUpdate: ["name", "fields", "companyId", "currency", "minAmount", "maxAmount", "stages"],
@@ -167,6 +171,12 @@ extension ApprovalPolicyDefinition: Validatable {
 struct CodeNameSnapshot: Codable, Equatable, Sendable {
     var code: String
     var name: String
+}
+
+struct CompanyCreateSnapshot: Codable, Equatable, Sendable {
+    var code: String
+    var name: String
+    var baseCurrency: String
 }
 
 struct RoleSnapshot: Codable, Equatable, Sendable {

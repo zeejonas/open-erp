@@ -98,7 +98,7 @@ extension OpenERPTests {
             let roleID = try role.requireID()
             let company = Company(
                 code: "EAST",
-                name: "Acme East",
+                name: "Acme East", baseCurrency: "USD",
                 organizationID: orgAID,
                 createdBy: user,
                 updatedBy: nil,
@@ -289,7 +289,7 @@ extension OpenERPTests {
             try await version.save(on: app.db)
             let versionID = try version.requireID()
 
-            let change = ProposedChange.companyCreate(CodeNameSnapshot(code: "EAST", name: "East"))
+            let change = ProposedChange.companyCreate(.init(code: "EAST", name: "East", baseCurrency: "USD"))
             let request = ApprovalRequest(
                 organizationID: organizationID,
                 permission: change.permission.rawValue,
@@ -333,7 +333,7 @@ extension OpenERPTests {
                 try await version.delete(force: true, on: app.db)
             }
 
-            request.change = .companyCreate(CodeNameSnapshot(code: "WEST", name: "West"))
+            request.change = .companyCreate(.init(code: "WEST", name: "West", baseCurrency: "USD"))
             try await expectDatabaseRejection {
                 try await request.update(on: app.db)
             }

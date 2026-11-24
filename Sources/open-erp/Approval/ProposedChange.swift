@@ -4,9 +4,16 @@ import Vapor
 enum ProposedChange: Codable, Equatable, Sendable {
     case organizationUpdate(id: UUID, before: CodeNameSnapshot, after: CodeNameSnapshot)
     case organizationDelete(id: UUID, before: CodeNameSnapshot)
-    case companyCreate(CodeNameSnapshot)
+    case companyCreate(CompanyCreateSnapshot)
     case companyUpdate(id: UUID, before: CodeNameSnapshot, after: CodeNameSnapshot)
     case companyDelete(id: UUID, before: CodeNameSnapshot)
+    case glAccountCreate(GLAccountDraft)
+    case glAccountUpdate(id: UUID, before: GLAccountSnapshot, after: GLAccountSnapshot)
+    case fiscalPeriodCreate(FiscalPeriodCreation)
+    case fiscalPeriodClose(id: UUID, companyID: UUID)
+    case fiscalPeriodReopen(id: UUID, companyID: UUID)
+    case glEntryPost(id: UUID, companyID: UUID, revision: Int)
+    case glEntryReverse(id: UUID, companyID: UUID, postingDate: CalendarDate)
     case organizationUserDelete(userID: UUID)
     case organizationInvitationCreate(InvitationDraft)
     case organizationInvitationDelete(id: UUID)
@@ -47,6 +54,13 @@ enum ProposedChange: Codable, Equatable, Sendable {
         case .companyCreate: .companyCreate
         case .companyUpdate: .companyUpdate
         case .companyDelete: .companyDelete
+        case .glAccountCreate: .glAccountCreate
+        case .glAccountUpdate: .glAccountUpdate
+        case .fiscalPeriodCreate: .fiscalPeriodCreate
+        case .fiscalPeriodClose: .fiscalPeriodClose
+        case .fiscalPeriodReopen: .fiscalPeriodReopen
+        case .glEntryPost: .glEntryPost
+        case .glEntryReverse: .glEntryReverse
         case .organizationUserDelete: .organizationUserDelete
         case .organizationInvitationCreate: .organizationInvitationCreate
         case .organizationInvitationDelete: .organizationInvitationDelete
@@ -84,6 +98,10 @@ enum ProposedChange: Codable, Equatable, Sendable {
         case .serviceAccountCreate: nil
         case .organizationUpdate(let id, _, _), .organizationDelete(let id, _): id
         case .companyUpdate(let id, _, _), .companyDelete(let id, _): id
+        case .glAccountUpdate(let id, _, _): id
+        case .glAccountCreate, .fiscalPeriodCreate: nil
+        case .fiscalPeriodClose(let id, _), .fiscalPeriodReopen(let id, _): id
+        case .glEntryPost(let id, _, _), .glEntryReverse(let id, _, _): id
         case .organizationUserDelete(let userID): userID
         case .organizationInvitationDelete(let id): id
         case .roleUpdate(let id, _, _), .roleDelete(let id, _): id
@@ -106,6 +124,8 @@ enum ProposedChange: Codable, Equatable, Sendable {
             return after.changedFields(from: before)
         case .organizationUpdate(_, let before, let after), .companyUpdate(_, let before, let after):
             return differing(["code": before.code != after.code, "name": before.name != after.name])
+        case .glAccountUpdate(_, let before, let after):
+            return differing(["code": before.code != after.code, "name": before.name != after.name, "active": before.active != after.active])
         case .roleUpdate(_, let before, let after):
             return differing([
                 "name": before.name != after.name,
@@ -124,6 +144,11 @@ enum ProposedChange: Codable, Equatable, Sendable {
         switch self {
         case .companyUpdate(let id, _, _), .companyDelete(let id, _):
             return [id]
+        case .fiscalPeriodCreate(let creation):
+            return [creation.companyId]
+        case .fiscalPeriodClose(_, let companyID), .fiscalPeriodReopen(_, let companyID),
+             .glEntryPost(_, let companyID, _), .glEntryReverse(_, let companyID, _):
+            return [companyID]
         case .groupCompanyCreate(let draft), .groupCompanyDelete(let draft):
             return [draft.companyId]
         case .groupUpdate(let id, _, _), .groupDelete(let id, _):
@@ -156,7 +181,7 @@ extension ProposedChange {
         case targetId
         case before
         case after
-        case expectedRevisionId, rotateSecret
+        case expectedRevisionId, rotateSecret, companyId, revision, postingDate
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -189,6 +214,21 @@ extension ProposedChange {
             try container.encode(before, forKey: .before)
         case .companyCreate(let after):
             try container.encode(after, forKey: .after)
+        case .glAccountCreate(let after):
+            try container.encode(after, forKey: .after)
+        case .glAccountUpdate(_, let before, let after):
+            try container.encode(before, forKey: .before)
+            try container.encode(after, forKey: .after)
+        case .fiscalPeriodCreate(let creation):
+            try container.encode(creation, forKey: .after)
+        case .fiscalPeriodClose(_, let companyID), .fiscalPeriodReopen(_, let companyID):
+            try container.encode(companyID, forKey: .companyId)
+        case .glEntryPost(_, let companyID, let revision):
+            try container.encode(companyID, forKey: .companyId)
+            try container.encode(revision, forKey: .revision)
+        case .glEntryReverse(_, let companyID, let postingDate):
+            try container.encode(companyID, forKey: .companyId)
+            try container.encode(postingDate, forKey: .postingDate)
         case .organizationUserDelete:
             break
         case .organizationInvitationCreate(let draft):
@@ -272,7 +312,7 @@ extension ProposedChange {
                 before: try container.decode(CodeNameSnapshot.self, forKey: .before)
             )
         case .companyCreate:
-            self = .companyCreate(try container.decode(CodeNameSnapshot.self, forKey: .after))
+            self = .companyCreate(try container.decode(CompanyCreateSnapshot.self, forKey: .after))
         case .companyUpdate:
             self = .companyUpdate(
                 id: try container.decode(UUID.self, forKey: .targetId),
@@ -283,6 +323,32 @@ extension ProposedChange {
             self = .companyDelete(
                 id: try container.decode(UUID.self, forKey: .targetId),
                 before: try container.decode(CodeNameSnapshot.self, forKey: .before)
+            )
+        case .glAccountCreate:
+            self = .glAccountCreate(try container.decode(GLAccountDraft.self, forKey: .after))
+        case .glAccountUpdate:
+            self = .glAccountUpdate(
+                id: try container.decode(UUID.self, forKey: .targetId),
+                before: try container.decode(GLAccountSnapshot.self, forKey: .before),
+                after: try container.decode(GLAccountSnapshot.self, forKey: .after)
+            )
+        case .fiscalPeriodCreate:
+            self = .fiscalPeriodCreate(try container.decode(FiscalPeriodCreation.self, forKey: .after))
+        case .fiscalPeriodClose, .fiscalPeriodReopen:
+            let id = try container.decode(UUID.self, forKey: .targetId)
+            let companyID = try container.decode(UUID.self, forKey: .companyId)
+            self = permission == .fiscalPeriodClose ? .fiscalPeriodClose(id: id, companyID: companyID) : .fiscalPeriodReopen(id: id, companyID: companyID)
+        case .glEntryPost:
+            self = .glEntryPost(
+                id: try container.decode(UUID.self, forKey: .targetId),
+                companyID: try container.decode(UUID.self, forKey: .companyId),
+                revision: try container.decode(Int.self, forKey: .revision)
+            )
+        case .glEntryReverse:
+            self = .glEntryReverse(
+                id: try container.decode(UUID.self, forKey: .targetId),
+                companyID: try container.decode(UUID.self, forKey: .companyId),
+                postingDate: try container.decode(CalendarDate.self, forKey: .postingDate)
             )
         case .organizationUserDelete:
             self = .organizationUserDelete(userID: try container.decode(UUID.self, forKey: .targetId))

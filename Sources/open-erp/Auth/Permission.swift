@@ -54,11 +54,23 @@ enum Permission: String, Codable, CaseIterable, Sendable {
     case serviceAccountUpdate = "service_account:update"
     case serviceAccountDelete = "service_account:delete"
     case serviceAccountDisable = "service_account:disable"
+    case glAccountCreate = "gl_account:create"
+    case glAccountRead = "gl_account:read"
+    case glAccountUpdate = "gl_account:update"
+    case fiscalPeriodCreate = "fiscal_period:create"
+    case fiscalPeriodRead = "fiscal_period:read"
+    case fiscalPeriodClose = "fiscal_period:close"
+    case fiscalPeriodReopen = "fiscal_period:reopen"
+    case glEntryCreate = "gl_entry:create"
+    case glEntryRead = "gl_entry:read"
+    case glEntryPost = "gl_entry:post"
+    case glEntryReverse = "gl_entry:reverse"
     case companyAccessRead = "company_access:read"
 
     var level: RoleLevel {
         switch self {
-        case .companyAccessRead: .company
+        case .companyAccessRead, .fiscalPeriodCreate, .fiscalPeriodRead, .fiscalPeriodClose, .fiscalPeriodReopen,
+             .glEntryCreate, .glEntryRead, .glEntryPost, .glEntryReverse: .company
         default: .organization
         }
     }

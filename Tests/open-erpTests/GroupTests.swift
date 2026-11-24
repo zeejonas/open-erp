@@ -469,7 +469,7 @@ extension OpenERPTests {
             var companyID: UUID?
             try await app.testing().test(.POST, "companies", beforeRequest: { req in
                 authorize(&req, token: adminToken, organizationID: orgAID)
-                try req.content.encode(CreateCompanyDTO(code: "EAST", name: "Acme East"))
+                try req.content.encode(CreateCompanyDTO(code: "EAST", name: "Acme East", baseCurrency: "USD"))
             }, afterResponse: { res async throws in
                 companyID = try res.content.decode(GetCompanyDTO.self).id
             })
@@ -498,7 +498,7 @@ extension OpenERPTests {
 
             let foreignCompany = Company(
                 code: "WEST",
-                name: "Acme West",
+                name: "Acme West", baseCurrency: "USD",
                 organizationID: orgBID,
                 createdBy: nil,
                 updatedBy: nil,
@@ -514,7 +514,7 @@ extension OpenERPTests {
             })
             let deletedCompany = Company(
                 code: "GONE",
-                name: "Gone",
+                name: "Gone", baseCurrency: "USD",
                 organizationID: orgAID,
                 createdBy: admin,
                 updatedBy: nil,

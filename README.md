@@ -187,7 +187,8 @@ The local Compose database has neither TLS nor encryption at rest. Never put rea
 ## API documentation
 
 With the server running, open [Swagger UI](http://localhost:8080/docs).
-The generated OpenAPI specification is available at `/openapi.json`.
+The generated OpenAPI specification documents 98 operations at `/openapi.json`.
+Company creation requires an immutable ISO 4217 `baseCurrency`.
 Both documentation endpoints are public and contain API metadata only.
 Swagger UI loads its pinned JavaScript and CSS from unpkg, so the browser needs internet access.
 

@@ -15,7 +15,7 @@ extension OpenERPTests {
             let orgID = try await createOrganization(on: app.db, code: "AUDIT", name: "Audit").requireID()
             let userID = try await createUser(on: app.db, email: "audit@example.com").requireID()
             let company = Company(
-                code: "AUDIT", name: "Original", organizationID: orgID,
+                code: "AUDIT", name: "Original", baseCurrency: "USD", organizationID: orgID,
                 createdBy: nil, updatedBy: nil, deletedBy: nil
             )
             try await company.save(on: app.db)
@@ -345,7 +345,7 @@ struct AuditClientIPTests {
 private struct RollBackAuditFixture: Error {}
 
 /// Connects as the runtime role that bootstrap.sql creates.
-private func runtimeDatabase(_ app: Application) throws -> any Database {
+func runtimeDatabase(_ app: Application) throws -> any Database {
     let password = try #require(Environment.get("AUDIT_TEST_RUNTIME_PASSWORD"))
     let settings = try DatabaseSettings(testing: true) { name in
         switch name {

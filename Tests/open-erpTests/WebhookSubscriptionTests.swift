@@ -67,7 +67,7 @@ extension OpenERPTests {
                 body.url = url
                 #expect(try await webhookRequest(app, .POST, "webhook-subscriptions", tenant: tenant, body: body).status == .badRequest)
             }
-            let foreignCompany = Company(code: "FOREIGN", name: "Foreign", organizationID: other.organizationID, createdBy: nil, updatedBy: nil, deletedBy: nil)
+            let foreignCompany = Company(code: "FOREIGN", name: "Foreign", baseCurrency: "USD", organizationID: other.organizationID, createdBy: nil, updatedBy: nil, deletedBy: nil)
             try await foreignCompany.save(on: app.db)
             var scope = valid
             scope.companyIds = [try foreignCompany.requireID()]

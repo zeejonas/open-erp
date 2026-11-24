@@ -66,7 +66,7 @@ extension OpenERPTests {
     func webhookDispatchFanout() async throws {
         try await withApp { app in
             let orgID = try await createOrganization(on: app.db, code: "FAN", name: "Fanout").requireID()
-            let company = Company(code: "CO", name: "Company", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil)
+            let company = Company(code: "CO", name: "Company", baseCurrency: "USD", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil)
             try await company.save(on: app.db)
             let companyID = try company.requireID()
             let (active, _) = try await webhookSubscriptionFixture(app.db, organizationID: orgID, enabled: true)

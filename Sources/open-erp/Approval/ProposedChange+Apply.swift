@@ -50,14 +50,29 @@ extension ProposedChange {
             try throwIfStale(before.name != after.name && organization.name != before.name)
         case .organizationDelete(let id, _):
             _ = try await requireOrganization(id, on: db)
-        case .companyCreate:
-            break
+        case .companyCreate(let snapshot):
+            guard LedgerCurrency.isKnown(snapshot.baseCurrency) else {
+                throw Abort(.badRequest, reason: "baseCurrency must be a known uppercase ISO 4217 code")
+            }
+        case .glAccountCreate(let draft):
+            try await GLAccountChanges.checkCreate(draft, organizationID: organizationID, on: db)
+        case .glAccountUpdate(let id, let before, let after):
+            try await GLAccountChanges.checkUpdate(id, before: before, after: after, organizationID: organizationID, on: db)
+        case .fiscalPeriodCreate(let creation):
+            try await FiscalPeriodChanges.checkCreate(creation, organizationID: organizationID, on: db)
+        case .fiscalPeriodClose(let id, let companyID), .fiscalPeriodReopen(let id, let companyID):
+            let target: FiscalPeriodStatus = permission == .fiscalPeriodClose ? .closed : .open
+            try await FiscalPeriodChanges.checkStatus(id, companyID: companyID, organizationID: organizationID, target: target, on: db)
+        case .glEntryPost(let id, let companyID, let revision):
+            try await GLEntryChanges.checkPost(id, companyID: companyID, organizationID: organizationID, revision: revision, on: db)
+        case .glEntryReverse(let id, let companyID, let date):
+            try await GLEntryChanges.checkReverse(id, companyID: companyID, organizationID: organizationID, date: date, on: db)
         case .companyUpdate(let id, let before, let after):
             let company = try await requireCompany(id, organizationID: organizationID, on: db)
             try throwIfStale(before.code != after.code && company.code != before.code)
             try throwIfStale(before.name != after.name && company.name != before.name)
         case .companyDelete(let id, _):
-            _ = try await requireCompany(id, organizationID: organizationID, on: db)
+            _ = try await companyWithoutPostings(id, organizationID: organizationID, on: db)
             if try await ApprovalPolicy.query(on: db, organizationID: organizationID).filter(\.$company.$id == id).first() != nil {
                 throw Abort(.conflict, reason: "Company is the scope of an active approval policy")
             }
@@ -235,6 +250,7 @@ extension ProposedChange {
             let company = Company(
                 code: snapshot.code,
                 name: snapshot.name,
+                baseCurrency: snapshot.baseCurrency,
                 organizationID: organizationID,
                 createdBy: nil,
                 updatedBy: nil,
@@ -246,6 +262,23 @@ extension ProposedChange {
             }
             try await company.emit(.companyCreated, on: db)
             return ApprovalWriteResult(company.toGetDTO())
+        case .glAccountCreate(let draft):
+            return ApprovalWriteResult(try await GLAccountChanges.create(draft, organizationID: organizationID, actorID: actorID, on: db))
+        case .glAccountUpdate(let id, let before, let after):
+            return ApprovalWriteResult(try await GLAccountChanges.update(id, before: before, after: after, organizationID: organizationID, actorID: actorID, on: db))
+        case .fiscalPeriodCreate(let creation):
+            return ApprovalWriteResult(try await FiscalPeriodChanges.create(creation, organizationID: organizationID, actorID: actorID, on: db))
+        case .fiscalPeriodClose(let id, let companyID), .fiscalPeriodReopen(let id, let companyID):
+            let target: FiscalPeriodStatus = permission == .fiscalPeriodClose ? .closed : .open
+            return ApprovalWriteResult(try await FiscalPeriodChanges.setStatus(
+                id, companyID: companyID, organizationID: organizationID, target: target, actorID: actorID, on: db
+            ))
+        case .glEntryPost(let id, let companyID, _):
+            try await GLEntryChanges.post(id, companyID: companyID, organizationID: organizationID, actorID: actorID, on: db)
+            return ApprovalWriteResult(HTTPStatus.ok)
+        case .glEntryReverse(let id, let companyID, let date):
+            try await GLEntryChanges.reverse(id, companyID: companyID, organizationID: organizationID, date: date, actorID: actorID, on: db)
+            return ApprovalWriteResult(HTTPStatus.ok)
         case .companyUpdate(let id, let before, let after):
             let company = try await requireCompany(id, organizationID: organizationID, on: db)
             if before.code != after.code { company.code = after.code }
@@ -257,7 +290,7 @@ extension ProposedChange {
             if !changedFields().isEmpty { try await company.emit(.companyUpdated, changedFields: changedFields(), on: db) }
             return ApprovalWriteResult(company.toGetDTO())
         case .companyDelete(let id, _):
-            let company = try await requireCompany(id, organizationID: organizationID, on: db)
+            let company = try await companyWithoutPostings(id, organizationID: organizationID, on: db)
             let companyID = try company.requireID()
             for link in try await GroupCompany.query(on: db).filter(\.$company.$id == companyID).all() {
                 try await link.softDelete(by: actorID, \.$deletedBy, on: db)
@@ -522,6 +555,14 @@ private func requireOrganization(_ id: UUID, on db: any Database) async throws -
 private func requireCompany(_ id: UUID, organizationID: UUID, on db: any Database) async throws -> Company {
     guard let company = try await Company.query(on: db, organizationID: organizationID).filter(\.$id == id).first() else {
         throw Abort(.notFound)
+    }
+    return company
+}
+
+private func companyWithoutPostings(_ id: UUID, organizationID: UUID, on db: any Database) async throws -> Company {
+    let company = try await Company.requireLedgerCompany(id, organizationID: organizationID, lock: true, on: db)
+    guard try await GLEntry.query(on: db, organizationID: organizationID, companyID: id).filter(\.$status == .posted).first() == nil else {
+        throw Abort(.conflict, reason: "Company has posted GL entries")
     }
     return company
 }

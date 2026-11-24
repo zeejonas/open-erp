@@ -10,13 +10,13 @@ A planning aid for the changes that take a purchase order through receipt, bill 
 1 transaction controls ─┐
        (done)           ├─▶ 3 vendor + PO ─▶ 4 receipt ─▶ 5 bill + match ─▶ 6 payment
 2 ledger foundation ────┘
-       (next)
+   (implemented)
 ```
 
 | # | Change | Status | Depends on |
 |---|---|---|---|
 | 1 | Transaction controls | [Archived](../openspec/changes/archive/2026-11-23-add-transaction-controls/proposal.md) | |
-| 2 | [Ledger foundation](#2-ledger-foundation) | **Next to explore** | |
+| 2 | [Ledger foundation](#2-ledger-foundation) | [Implemented](../openspec/changes/add-ledger-foundation/proposal.md) | |
 | 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | Not started | 1, 2 |
 | 4 | [Receipt](#4-receipt) | Not started | 3 |
 | 5 | [Bill and match](#5-bill-and-match) | Not started | 4 |
@@ -63,7 +63,7 @@ Confirm each in the change that uses it.
 
 ## Lifecycle
 
-The entries are the conventional ones implied by the decisions above. Change 2 should confirm them.
+The table shows the planned document postings. Change 2 provides the ledger they will post to.
 
 | Step | Transition | Debit | Credit |
 |---|---|---|---|
@@ -130,7 +130,7 @@ See [transaction-controls](../openspec/specs/transaction-controls/spec.md) and [
 5. Call `submitTransition` inside the audited transaction. It rejects, allows or holds, and always leaves evidence unless rejected.
 6. Pass the magnitude as the amount, zero or greater.
 
-**The purchase order change must test transition evaluation and its evidence through its own HTTP route.** Change 1 could only use a stand-in permission.
+Change 2 exercises required approval policies and their evidence over HTTP through fiscal-period and journal-entry transitions. Each later document change verifies its own transition through its API.
 
 **Limits to know:**
 - Approvals exclude only the requester (and, for now, linked service accounts). If A drafts and B submits, A can approve. The segregation-of-duties check closes this.
@@ -139,7 +139,7 @@ See [transaction-controls](../openspec/specs/transaction-controls/spec.md) and [
 
 ## Existing models
 
-`Models/Core` and `Models/Procurement` are a first pass. They have no migrations, routes, permissions, events or tests, so they can be reshaped in place.
+The procurement models are a first pass. They can be reshaped in place as their changes add migrations and routes. The ledger models are persisted and have audited API writes.
 
 ```
 Vendor ──▶ PO ─────▶ POLine ◀────── ReceiptLine ◀── Receipt
@@ -158,14 +158,9 @@ Vendor ──▶ PO ─────▶ POLine ◀────── ReceiptLine 
 
 | Model | Conflict | Change |
 |---|---|---|
-| All documents | Nothing stops a posted row being edited; the runtime role may update and delete | 2 |
-| All documents | No currency and no link to a GL entry | 2 onward |
-| `Payable`, `PurchaseReceipt` | No posting date; `Payment` has a payment date only | 2 onward |
-| `GLEntry` | No source document | 2 |
-| `GLAccount` | No control account marker | 2 |
-| `GLEntryLine` | "Debit or credit, never both" and "must balance" are comments only | 2 |
-| `GLAccount`, `Vendor` | Soft delete breaks eager loads of old documents; use an `active` flag | 2, 3 |
-| `Department`, `Location`, `Project` | Every line refers to them, and none has a migration | 2 |
+| Procurement documents | Need their own currency and a link to a GL entry | 3 onward |
+| `Payable`, `PurchaseReceipt` | No posting date; `Payment` has a payment date only | 4 onward |
+| `Vendor` | Soft delete breaks eager loads of old documents; use an `active` flag | 3 |
 | `Vendor` | `init` never sets the three `allow_*` flags or `credit_limit`; reading them before a refetch crashes | 3 |
 | `Vendor` | Bank details are a comment; `tax_id` would enter the append-only audit log, whose retention is indefinite | 3 |
 | `Vendor` | `credit_limit` has no currency | 3 |
@@ -186,24 +181,11 @@ Vendor ──▶ PO ─────▶ POLine ◀────── ReceiptLine 
 
 ### 2. Ledger foundation
 
-**Delivers:** base currency per company, fiscal periods, balanced posting, posted records the database refuses to change, control accounts, and reversal.
+Change 2 provides an organization-wide chart of accounts, an immutable company base currency, and contiguous fiscal periods per company. Calendar dates use PostgreSQL `date` columns. The ledger checks balance, period status, currency, and account eligibility when a manual journal entry posts. The database assigns gapless numbers per company and protects posted entries and their lines. A reversal posts a mirrored entry and preserves the original.
 
-**Explore first:**
-- A demo of a **status-aware** immutability trigger. The existing append-only trigger has no notion of draft and posted.
-- A demo of a database check that an entry balances when it is posted, for example a deferred constraint trigger.
-- Reads of `numeric` through Fluent as `Decimal`, including aggregates. Change 1 proved the column type and codec; sums are unproven.
+HTTP tests exercise approval policy evaluation and evidence for closing and reopening periods, posting drafts, and reversing entries. A posting request is pinned to its draft revision, and the drafter cannot approve it.
 
-**Open questions:**
-- Are fiscal periods per company? Which states exist (open, closed, locked), and who can reopen one? Reopening probably needs a second person.
-- Is the chart of accounts shared by the organization, as modeled, with control accounts per company or shared?
-- Which dimensions (department, location, project) ship here, and is their master data gated?
-- How are document numbers assigned, and must they be gapless?
-- Are manual journals in scope? If so, is `gl_entry:post` a `required` transition, and how is preparer/approver separation enforced before the segregation-of-duties engine exists?
-- Can base currency change after the first posting? Assume no.
-- What rounds line amounts, and where does a rounding difference go?
-- Are dates `date` columns? A posting date must not shift with a time zone.
-
-**Done when:** an unbalanced, closed-period, wrong-currency or control-account entry is refused by the database or service, and a posted entry changes only by reversal.
+Department, location, and project dimensions and the `GLJournal` book are deferred. Receipts, bills, and payments will add their own posting sources. Changes that calculate amounts must decide where to record rounding differences after rounding to the currency's minor unit. A later opening-balance import needs to define who can post opening balances to control accounts.
 
 ### 3. Vendor and purchase order
 

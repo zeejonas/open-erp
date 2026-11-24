@@ -48,7 +48,7 @@ extension OpenERPTests {
             let token = try await signAccessToken(on: app, subject: "bot@clients")
             try await app.testing().test(.POST, "companies", beforeRequest: { req in
                 authorize(&req, token: token, organizationID: org)
-                try req.content.encode(CreateCompanyDTO(code: "AP", name: "AP Co"))
+                try req.content.encode(CreateCompanyDTO(code: "AP", name: "AP Co", baseCurrency: "USD"))
             }, afterResponse: { res async in
                 #expect(res.status == .ok)
             })
@@ -278,7 +278,7 @@ extension OpenERPTests {
             }
             try await app.testing().test(.POST, "companies", beforeRequest: { req in
                 authorize(&req, token: old, organizationID: tenant.organizationID)
-                try req.content.encode(CreateCompanyDTO(code: "BOT", name: "Bot Co"))
+                try req.content.encode(CreateCompanyDTO(code: "BOT", name: "Bot Co", baseCurrency: "USD"))
             }, afterResponse: { res async in #expect(res.status == .ok) })
 
             let patched = try await webhookRequest(app, .PATCH, "service-accounts/\(accountID)", tenant: tenant, body: PatchServiceAccountDTO(subject: "new@clients"))

@@ -178,7 +178,7 @@ enum CompanyAccessLink: CaseIterable {
 }
 
 func createCompany(_ db: any Database, _ organizationID: UUID, _ code: String) async throws -> UUID {
-    let company = Company(code: code, name: code, organizationID: organizationID, createdBy: nil, updatedBy: nil, deletedBy: nil)
+    let company = Company(code: code, name: code, baseCurrency: "USD", organizationID: organizationID, createdBy: nil, updatedBy: nil, deletedBy: nil)
     try await company.create(on: db)
     return try company.requireID()
 }

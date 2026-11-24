@@ -26,7 +26,7 @@ struct APIDocumentationTests {
                 #expect(paths["/health"] == nil)
                 #expect(paths["/hello"] == nil)
                 #expect(paths["/"] == nil)
-                #expect(paths.values.reduce(0) { $0 + $1.count } == 83)
+                #expect(paths.values.reduce(0) { $0 + $1.count } == 98)
 
                 // Catch forgotten annotations and silent schema-generation failures on any route.
                 for route in app.routes.all where !["/health", "/docs", "/openapi.json"].contains("/" + route.path.map(\.description).joined(separator: "/")) {
@@ -126,6 +126,18 @@ struct APIDocumentationTests {
 
                 let components = try #require(document["components"] as? [String: Any])
                 let schemas = try #require(components["schemas"] as? [String: [String: Any]])
+                #expect((schemas["CreateCompanyDTO"]?["required"] as? [String])?.contains("baseCurrency") == true)
+                for (schema, fields) in [
+                    ("GLEntryDraft", ["postingDate"]), ("GLEntryDTO", ["postingDate"]),
+                    ("GLEntryReversalDraft", ["postingDate"]),
+                    ("FiscalPeriodDraft", ["startDate", "endDate"]), ("FiscalPeriodDTO", ["startDate", "endDate"]),
+                ] {
+                    let fieldsByName = try #require(schemas[schema]?["properties"] as? [String: [String: Any]])
+                    for field in fields {
+                        #expect(fieldsByName[field]?["type"] as? String == "string")
+                        #expect(fieldsByName[field]?["format"] as? String == "date")
+                    }
+                }
                 let problem = try #require(schemas["Problem"])
                 let properties = try #require(problem["properties"] as? [String: Any])
                 #expect(Set(properties.keys) == ["type", "title", "status", "detail", "code"])

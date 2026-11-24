@@ -4,8 +4,7 @@ import Foundation
 import Testing
 import VaporTesting
 
-// No permission has approval mode `required` yet, so `company_access:read` stands in for a transition
-// and renaming a company stands in for moving a document.
+// These engine tests use a company rename as a transition stand-in. The ledger tests cover real HTTP transitions.
 
 private let organizationID = UUID(), companyID = UUID(), groupID = UUID()
 private let oneStage = [ApprovalStageDTO(slots: [ApprovalSlotDTO(groupId: groupID, required: 1)])]
@@ -20,52 +19,36 @@ private func definition(
 
 private func activePolicy(
     _ name: String, organization: UUID = organizationID, permission: Permission = .companyAccessRead, company: UUID? = nil,
-    currency: String? = nil, min: Decimal? = nil, max: Decimal? = nil, staged: Bool = true
+    currency: String? = nil, min: Decimal? = nil, max: Decimal? = nil
 ) -> ApprovalPolicy {
-    let policy = ApprovalPolicy(
+    ApprovalPolicy(
         organizationID: organization, name: name, permission: permission.rawValue, fields: [], companyID: company,
         currency: currency, minAmount: min, maxAmount: max, currentVersion: 1, createdByID: nil)
-    policy.$slots.value = staged
-        ? [ApprovalPolicySlot(organizationID: organization, policyID: UUID(), stage: 1, groupID: groupID, required: 1, createdByID: nil)]
-        : []
-    return policy
 }
 
-/// The outcome, followed by the names of the policies that decided it.
-private func evaluate(_ amount: String, _ currency: String = "USD", _ policies: ApprovalPolicy...) -> [String] {
+private func matchingPolicyNames(_ amount: String, _ currency: String = "USD", _ policies: ApprovalPolicy...) -> [String] {
     let transition = Transition(
         organizationID: organizationID, permission: .companyAccessRead, companyID: companyID,
         amount: Decimal(string: amount)!, currency: currency)
-    switch transition.evaluate(policies) {
-    case .rejected: return ["rejected"]
-    case .allowed(let matches): return ["allowed"] + matches.map(\.name)
-    case .held(let matches): return ["held"] + matches.map(\.name)
-    }
+    return transition.matchingPolicies(policies).map(\.name)
 }
 
-@Test func transitionEvaluation() {
+@Test func transitionPolicyMatching() {
     let below = activePolicy("below", currency: "USD", max: 1000)
     let from = activePolicy("from", currency: "USD", min: 1000)
     let high = activePolicy("high", currency: "USD", min: 5000)
-    #expect(evaluate("1500", "USD", below, high) == ["rejected"], "gap between ranges")
-    #expect(evaluate("1000.0000", "USD", below, from) == ["held", "from"])
-    #expect(evaluate("999.9999", "USD", below, from) == ["held", "below"])
-    #expect(evaluate("6000", "USD", below, from, high) == ["held", "from", "high"], "every match applies")
-    #expect(evaluate("100", "EUR", below, from) == ["rejected"], "other currency")
-    #expect(evaluate("100", "EUR", activePolicy("any")) == ["held", "any"])
-
-    let automatic = activePolicy("automatic", currency: "USD", max: 1000, staged: false)
-    let anyAmount = activePolicy("anyAmount", staged: false)
-    let local = activePolicy("local", company: companyID)
-    #expect(evaluate("0", "USD", automatic) == ["allowed", "automatic"])
-    #expect(evaluate("100", "USD", automatic, anyAmount) == ["allowed", "automatic", "anyAmount"])
-    #expect(evaluate("100", "USD", anyAmount, local) == ["held", "anyAmount", "local"])
-    #expect(evaluate("-1", "USD", automatic, anyAmount) == ["rejected"], "negative amount")
-
-    #expect(evaluate("100", "USD", activePolicy("other", company: UUID(), staged: false)) == ["rejected"], "other company")
-    #expect(evaluate("100", "USD", activePolicy("other", organization: UUID(), staged: false)) == ["rejected"], "other organization")
-    #expect(evaluate("100", "USD", activePolicy("other", permission: .companyUpdate, staged: false)) == ["rejected"], "other permission")
-    #expect(evaluate("100") == ["rejected"], "no policies")
+    #expect(matchingPolicyNames("1500", "USD", below, high).isEmpty, "gap between ranges")
+    #expect(matchingPolicyNames("1000.0000", "USD", below, from) == ["from"])
+    #expect(matchingPolicyNames("999.9999", "USD", below, from) == ["below"])
+    #expect(matchingPolicyNames("6000", "USD", from, high) == ["from", "high"])
+    #expect(matchingPolicyNames("100", "EUR", below, from).isEmpty, "other currency")
+    #expect(matchingPolicyNames("0", "EUR", activePolicy("any")) == ["any"])
+    #expect(matchingPolicyNames("-1", "USD", activePolicy("any")).isEmpty, "negative amount")
+    #expect(matchingPolicyNames("100", "USD", activePolicy("here", company: companyID)) == ["here"])
+    #expect(matchingPolicyNames("100", "USD", activePolicy("other", company: UUID())).isEmpty, "other company")
+    #expect(matchingPolicyNames("100", "USD", activePolicy("other", organization: UUID())).isEmpty, "other organization")
+    #expect(matchingPolicyNames("100", "USD", activePolicy("other", permission: .companyUpdate)).isEmpty, "other permission")
+    #expect(matchingPolicyNames("100").isEmpty, "no policies")
 }
 
 @Test func transitionPolicyRules() throws {
@@ -242,6 +225,23 @@ extension OpenERPTests {
             #expect(tracks.map(\.$policyVersion.id) == [versions[2]])
             #expect(tracks.map(\.status) == ["approved"])
             #expect(tracks.map(\.currentStage) == [0])
+        }
+    }
+
+    @Test
+    func transitionUsesTheStagesInItsRecordedPolicyVersion() async throws {
+        try await withApp { app in
+            let org = try await TransitionOrganization(app)
+            let stage = ApprovalStageDTO(slots: [ApprovalSlotDTO(groupId: org.approvers, required: 1)])
+            let version = try await org.addPolicy(app, stages: [stage], versions: 1)[0]
+            // Simulate the live slots changing after the policy version was read.
+            try await ApprovalPolicySlot.query(on: app.db).delete(force: true)
+
+            let approval = try await org.submit(app, code: "MOVED")
+            #expect(approval.status == "pending")
+            #expect(approval.tracks.map(\.policyVersionId) == [version])
+            #expect(try await org.companyCode(app) == "EAST")
+            #expect(try await org.approve(app, approval).status == "applied")
         }
     }
 
