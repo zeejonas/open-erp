@@ -17,7 +17,7 @@ A planning aid for the changes that take a purchase order through receipt, bill 
 |---|---|---|---|
 | 1 | Transaction controls | [Archived](../openspec/changes/archive/2026-11-23-add-transaction-controls/proposal.md) | |
 | 2 | [Ledger foundation](#2-ledger-foundation) | [Implemented](../openspec/changes/archive/2026-11-24-add-ledger-foundation/proposal.md) | |
-| 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | Vendor implemented, PO proposed | 1, 2 |
+| 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | [Vendor implemented](../openspec/changes/archive/2026-11-24-add-vendor-master-data/proposal.md), PO proposed | 1, 2 |
 | 4 | [Receipt](#4-receipt) | Not started | 3 |
 | 5 | [Bill and match](#5-bill-and-match) | Not started | 4 |
 | 6 | [Payment](#6-payment) | Not started | 5 |
@@ -189,7 +189,7 @@ Vendor permissions apply across the organization. The first bank destination,
 each change and each retirement require an independent person with the
 corresponding bank grant. Matching approval policies can add further sign-offs.
 The purchase-order change consumes the resulting vendor versions.
-[Vendor master data](../openspec/changes/add-vendor-master-data/proposal.md) · [Purchase-order issue and duty rules](../openspec/changes/add-purchase-order-issue/proposal.md)
+[Vendor master data](../openspec/changes/archive/2026-11-24-add-vendor-master-data/proposal.md) · [Purchase-order issue and duty rules](../openspec/changes/add-purchase-order-issue/proposal.md)
 
 PO issue can pin `vendor_versions(organization_id, vendor_id, id)`. Select the
 row matching the vendor's current `revision` while holding the organization

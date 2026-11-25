@@ -27,6 +27,6 @@ Company-specific bank activation, bank verification services, payment preparatio
 
 ## Impact
 
-This is the first part of Change 3. It supplies the vendor identifiers and evidence required by the [purchase-order proposal](../add-purchase-order-issue/proposal.md). It affects procurement models, migrations, permissions, approvals, audit capture and the generated API contract.
+This is the first part of Change 3. It supplies the vendor identifiers and evidence required by the [purchase-order proposal](../../add-purchase-order-issue/proposal.md). It affects procurement models, migrations, permissions, approvals, audit capture and the generated API contract.
 
 **SOX/SOC controls.** Organization grants govern access. Bank activation requires independent authorization. Approvers see exactly what they authorize. Audit evidence identifies actors, changed fields, versions and decisions while excluding bank and tax values.

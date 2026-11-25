@@ -93,7 +93,7 @@ A write with no audit context SHALL fail and roll back when the session role is 
 - **THEN** the edit is recorded with actor type `database` and that session user
 
 ### Requirement: Sensitive values excluded
-Stored old and new values SHALL exclude `organization_invitations.token_hash`, `users.auth_subject`, `revoked_access_tokens.fingerprint`, `business_events.payload`, and `webhook_subscription_revisions.secret_ciphertext`. Changed fields SHALL still name an excluded column when it changes. Revocation events SHALL have a null record ID.
+Stored old and new values SHALL exclude `organization_invitations.token_hash`, `users.auth_subject`, `revoked_access_tokens.fingerprint`, `business_events.payload`, `webhook_subscription_revisions.secret_ciphertext`, `approval_requests.change`, `vendors.tax_id`, `vendor_versions.fields`, `vendor_bank_versions.account_number`, and `vendor_bank_versions.routing_code`. Changed fields SHALL still name an excluded column when it changes. Revocation events SHALL have a null record ID.
 
 #### Scenario: Invitation token hash excluded
 - **WHEN** an invitation is reissued
@@ -114,6 +114,10 @@ Stored old and new values SHALL exclude `organization_invitations.token_hash`, `
 #### Scenario: Business body not duplicated into audit
 - **WHEN** a business event is inserted
 - **THEN** its audit row retains event ID, tenant, type and digest but not its payload, and payload inspection still requires its dedicated permission
+
+#### Scenario: Submitted bank or tax value passes through approval
+- **WHEN** a vendor bank or tax change is submitted and later applied, rejected, withdrawn or failed
+- **THEN** the audit trail identifies the changed columns and actors without the values, and the approval request retains the proposed change
 
 ### Requirement: Audit coverage verification
 The system SHALL fail a test when any base table in `public`, other than `_fluent_migrations`, lacks an enabled change trigger with the events required by Operational queue capture scope, or has a trigger on a table that scope exempts, or lacks a required `organization_id` and is not listed as global. The global list SHALL be `users`, `organizations`, and `revoked_access_tokens`. The `audit-verify` command SHALL run the same check, and SHALL also report any login role outside the owner role, other than a superuser, that can write to `audit.audit_events` or `_fluent_migrations`, or has `TRUNCATE` or `TRIGGER` on an application table. It SHALL exit non-zero when it finds a problem.

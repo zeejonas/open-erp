@@ -28,6 +28,6 @@ Receipts, bills, payments, GL posting, automatic completion, a purchasing catalo
 
 ## Impact
 
-Apply after [vendor master data](../add-vendor-master-data/proposal.md). This second part of Change 3 affects procurement tables, company RBAC, policy versioning, the approval inbox, and the generated API contract. Older policy definitions keep their existing meaning when the new PO condition is absent.
+Apply after [vendor master data](../archive/2026-11-24-add-vendor-master-data/proposal.md). This second part of Change 3 affects procurement tables, company RBAC, policy versioning, the approval inbox, and the generated API contract. Older policy definitions keep their existing meaning when the new PO condition is absent.
 
 **SOX/SOC controls.** The issue route checks the company's grant before submission. Each issued revision identifies its exact approved content, vendor evidence, applicable rules and policy versions. A person who would complete a forbidden combination cannot approve, including through another policy track.

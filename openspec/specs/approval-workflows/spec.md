@@ -12,6 +12,8 @@ The system SHALL define in code which permissions can require approval and which
 | `organization:update` | `code`, `name` |
 | `company:update` | `code`, `name` |
 | `gl_account:update` | `code`, `name`, `active` |
+| `vendor:update` | `code`, `legalName`, `dbaName`, `taxId`, `active`, `allowNewPurchasingTxns`, `allowNewBills`, `allowNewPayments` |
+| `vendor_bank_account:update` | `label`, `method`, `accountNumber`, `routingCode`, `active` |
 | `role:update` | `name`, `permissions` |
 | `group:update` | `name` |
 | `approval_policy:update` | `name`, `fields`, `companyId`, `currency`, `minAmount`, `maxAmount`, `stages` |
@@ -38,6 +40,10 @@ The system SHALL define in code which permissions can require approval and which
 #### Scenario: Ledger modes
 - **WHEN** a member with `approval_policy:read` calls `GET /approval-catalog`
 - **THEN** `gl_entry:post`, `gl_entry:reverse`, `fiscal_period:close` and `fiscal_period:reopen` are `required`, `gl_account:create` is `optional`, and `gl_entry:create` is not listed
+
+#### Scenario: Organization vendor policy
+- **WHEN** a policy author reads the approval catalog
+- **THEN** vendor and bank create/update are optional and support no company scope
 
 ### Requirement: Approval policies
 Members with approval policy permissions SHALL be able to create, list, view, edit, and delete approval policies in their organization. A policy SHALL have a name unique among the organization's active policies, one gateable permission, an optional list of fields, an optional company, and one or more stages. A policy on a `required` permission MAY have no stages, meaning allowed without approval, and MAY name a currency together with a minimum amount, a maximum amount, or both. Each stage SHALL have one or more slots, and each slot SHALL name an active group in the organization and a required approval count of at least 1. A group SHALL appear at most once per stage. A currency SHALL be three uppercase letters. An amount SHALL be a string of at most 15 digits with at most 4 decimal places and no sign. When both bounds are given, the minimum SHALL be less than the maximum. The system SHALL respond `400 Bad Request` when the permission is not gateable, when a policy on an `optional` permission has no stages or names a currency or amount, when a currency or amount is malformed, when a currency is given without an amount or an amount without a currency, when fields are given for a permission that is not an `update`, when a field is not listed in the catalog for that permission, when a company is given for a permission without company scope, when the company is not an active company in the organization, when a group is not an active group in the organization, or when a slot's required count exceeds its group's active members. A policy's permission SHALL NOT change after creation.
@@ -307,7 +313,7 @@ The system SHALL provide an `approval-override` CLI command that, given a reques
 - **THEN** the command fails, no decision is recorded, and the request stays pending
 
 ### Requirement: Approval requests
-A request SHALL record its organization, permission, target, requester, proposed change with before and after values, status (`pending`, `applied`, `rejected`, `withdrawn`, or `failed`), failure reason, tracks, and decisions. Members with `approval_request:read` SHALL be able to list and view every request in their organization. The requester, members of a group named by the current stage of a pending track, and users eligible in a pending second-person track SHALL be able to view that request without `approval_request:read`. A request outside the caller's organization, or one that does not exist, SHALL respond `404 Not Found`.
+A request SHALL record its organization, permission, target, requester, proposed change with before and after values, status (`pending`, `applied`, `rejected`, `withdrawn`, or `failed`), failure reason, tracks, and decisions. Members with `approval_request:read` SHALL be able to list and view every request in their organization. The requester, members of a group named by the current stage of a pending track, and users eligible in a pending second-person track SHALL be able to view that request without `approval_request:read`. A request outside the caller's organization, or one that does not exist, SHALL respond `404 Not Found`. Vendor changes SHALL store and return the full tax and bank values so that approvers see what they authorize. Emitted approval events SHALL exclude the proposed change.
 
 #### Scenario: Read requests
 - **WHEN** a member with `approval_request:read` calls `GET /approval-requests?status=pending`
@@ -324,6 +330,10 @@ A request SHALL record its organization, permission, target, requester, proposed
 #### Scenario: Request from another organization
 - **WHEN** a member of organization B views a request belonging to organization A
 - **THEN** the system responds `404 Not Found`
+
+#### Scenario: Approval reader inspects a bank request
+- **WHEN** an organization-wide approval reader retrieves a pending or completed bank change
+- **THEN** it shows every current and proposed bank value, including a change that keeps the last four digits
 
 ### Requirement: Requests awaiting the caller
 The system SHALL expose `GET /approval-requests/awaiting-me` to any active member of the organization selected by `X-Organization-ID`, without requiring `approval_request:read`. It SHALL return only pending requests in that organization where the caller is eligible to approve at least one pending track, using the same rule as approving: the caller is not the requester or linked to the requester, belongs through an active group membership to a group named by a slot of the track's current stage or is eligible in the second-person track, and has not already approved in that track. Group membership and permissions SHALL be evaluated at request time. It SHALL use the standard paged envelope, accept only `page` and `per`, order by request `updatedAt`, and return the same item shape as `GET /approval-requests`.
