@@ -7,6 +7,10 @@ enum ProposedChange: Codable, Equatable, Sendable {
     case companyCreate(CompanyCreateSnapshot)
     case companyUpdate(id: UUID, before: CodeNameSnapshot, after: CodeNameSnapshot)
     case companyDelete(id: UUID, before: CodeNameSnapshot)
+    case vendorCreate(VendorFields)
+    case vendorUpdate(id: UUID, before: VendorFields, after: VendorFields)
+    case vendorBankCreate(vendorID: UUID, VendorBankFields)
+    case vendorBankUpdate(id: UUID, vendorID: UUID, before: VendorBankFields, after: VendorBankFields)
     case glAccountCreate(GLAccountDraft)
     case glAccountUpdate(id: UUID, before: GLAccountSnapshot, after: GLAccountSnapshot)
     case fiscalPeriodCreate(FiscalPeriodCreation)
@@ -54,6 +58,10 @@ enum ProposedChange: Codable, Equatable, Sendable {
         case .companyCreate: .companyCreate
         case .companyUpdate: .companyUpdate
         case .companyDelete: .companyDelete
+        case .vendorCreate: .vendorCreate
+        case .vendorUpdate: .vendorUpdate
+        case .vendorBankCreate: .vendorBankCreate
+        case .vendorBankUpdate: .vendorBankUpdate
         case .glAccountCreate: .glAccountCreate
         case .glAccountUpdate: .glAccountUpdate
         case .fiscalPeriodCreate: .fiscalPeriodCreate
@@ -99,7 +107,8 @@ enum ProposedChange: Codable, Equatable, Sendable {
         case .organizationUpdate(let id, _, _), .organizationDelete(let id, _): id
         case .companyUpdate(let id, _, _), .companyDelete(let id, _): id
         case .glAccountUpdate(let id, _, _): id
-        case .glAccountCreate, .fiscalPeriodCreate: nil
+        case .vendorUpdate(let id, _, _), .vendorBankUpdate(let id, _, _, _): id
+        case .vendorCreate, .vendorBankCreate, .glAccountCreate, .fiscalPeriodCreate: nil
         case .fiscalPeriodClose(let id, _), .fiscalPeriodReopen(let id, _): id
         case .glEntryPost(let id, _, _), .glEntryReverse(let id, _, _): id
         case .organizationUserDelete(let userID): userID
@@ -124,6 +133,10 @@ enum ProposedChange: Codable, Equatable, Sendable {
             return after.changedFields(from: before)
         case .organizationUpdate(_, let before, let after), .companyUpdate(_, let before, let after):
             return differing(["code": before.code != after.code, "name": before.name != after.name])
+        case .vendorUpdate(_, let before, let after):
+            return after.changes(from: before)
+        case .vendorBankUpdate(_, _, let before, let after):
+            return after.changes(from: before)
         case .glAccountUpdate(_, let before, let after):
             return differing(["code": before.code != after.code, "name": before.name != after.name, "active": before.active != after.active])
         case .roleUpdate(_, let before, let after):
@@ -166,7 +179,7 @@ enum ProposedChange: Codable, Equatable, Sendable {
     }
 }
 
-private func differing(_ fields: [String: Bool]) -> Set<String> {
+func differing(_ fields: [String: Bool]) -> Set<String> {
     Set(fields.compactMap { name, changed in changed ? name : nil })
 }
 
@@ -181,6 +194,7 @@ extension ProposedChange {
         case targetId
         case before
         case after
+        case vendorId
         case expectedRevisionId, rotateSecret, companyId, revision, postingDate
     }
 
@@ -213,6 +227,18 @@ extension ProposedChange {
         case .organizationDelete(_, let before), .companyDelete(_, let before):
             try container.encode(before, forKey: .before)
         case .companyCreate(let after):
+            try container.encode(after, forKey: .after)
+        case .vendorCreate(let after):
+            try container.encode(after, forKey: .after)
+        case .vendorUpdate(_, let before, let after):
+            try container.encode(before, forKey: .before)
+            try container.encode(after, forKey: .after)
+        case .vendorBankCreate(let vendorID, let after):
+            try container.encode(vendorID, forKey: .vendorId)
+            try container.encode(after, forKey: .after)
+        case .vendorBankUpdate(_, let vendorID, let before, let after):
+            try container.encode(vendorID, forKey: .vendorId)
+            try container.encode(before, forKey: .before)
             try container.encode(after, forKey: .after)
         case .glAccountCreate(let after):
             try container.encode(after, forKey: .after)
@@ -323,6 +349,26 @@ extension ProposedChange {
             self = .companyDelete(
                 id: try container.decode(UUID.self, forKey: .targetId),
                 before: try container.decode(CodeNameSnapshot.self, forKey: .before)
+            )
+        case .vendorCreate:
+            self = .vendorCreate(try container.decode(VendorFields.self, forKey: .after))
+        case .vendorUpdate:
+            self = .vendorUpdate(
+                id: try container.decode(UUID.self, forKey: .targetId),
+                before: try container.decode(VendorFields.self, forKey: .before),
+                after: try container.decode(VendorFields.self, forKey: .after)
+            )
+        case .vendorBankCreate:
+            self = .vendorBankCreate(
+                vendorID: try container.decode(UUID.self, forKey: .vendorId),
+                try container.decode(VendorBankFields.self, forKey: .after)
+            )
+        case .vendorBankUpdate:
+            self = .vendorBankUpdate(
+                id: try container.decode(UUID.self, forKey: .targetId),
+                vendorID: try container.decode(UUID.self, forKey: .vendorId),
+                before: try container.decode(VendorBankFields.self, forKey: .before),
+                after: try container.decode(VendorBankFields.self, forKey: .after)
             )
         case .glAccountCreate:
             self = .glAccountCreate(try container.decode(GLAccountDraft.self, forKey: .after))

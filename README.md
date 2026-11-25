@@ -165,6 +165,7 @@ startup, so rotate them with a rolling restart.
 | Database storage | Encrypted by the storage layer with a KMS key. Required in production; see below. |
 | Snapshots, automated backups, read replicas | Inherit the source instance's encryption. |
 | Webhook signing secrets | Also encrypted by the application with AES-GCM under `WEBHOOK_KEY_ENCRYPTION_KEY`. |
+| Vendor tax identifiers and bank accounts | Excluded from audit values. Otherwise rely on storage encryption and read permissions. |
 | Logs | The redacting log handler keeps tokens and credentials out. The log store's own encryption is a deployment control. |
 
 Production database storage must be encrypted at rest with a KMS key. PostgreSQL can't
@@ -187,7 +188,7 @@ The local Compose database has neither TLS nor encryption at rest. Never put rea
 ## API documentation
 
 With the server running, open [Swagger UI](http://localhost:8080/docs).
-The generated OpenAPI specification documents 98 operations at `/openapi.json`.
+The generated OpenAPI specification documents 106 operations at `/openapi.json`.
 Company creation requires an immutable ISO 4217 `baseCurrency`.
 Both documentation endpoints are public and contain API metadata only.
 Swagger UI loads its pinned JavaScript and CSS from unpkg, so the browser needs internet access.

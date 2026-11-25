@@ -44,6 +44,7 @@ extension OpenERPTests {
                 "approval_policy:create", "approval_policy:update", "approval_policy:delete",
                 "webhook_subscription:create", "webhook_subscription:update", "webhook_subscription:delete",
                 "service_account:create", "service_account:update", "service_account:delete",
+                "vendor:create", "vendor:update", "vendor_bank_account:create", "vendor_bank_account:update",
                 "gl_account:create", "gl_account:update", "fiscal_period:create",
                 "fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse",
             ])

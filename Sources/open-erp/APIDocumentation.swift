@@ -87,6 +87,7 @@ extension ProposedChange: OpenAPIType {
             properties: [
                 "permission": .string,
                 "targetId": .string(format: "uuid"),
+                "vendorId": .string(format: "uuid"),
                 "companyId": .string(format: "uuid"),
                 "revision": .integer,
                 "postingDate": .string(format: "date"),

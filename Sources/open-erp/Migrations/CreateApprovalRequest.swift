@@ -22,7 +22,7 @@ struct CreateApprovalRequest: AsyncMigration {
             on: "approval_requests",
             protected: ["organization_id", "permission", "target_id", "change", "requested_by", "requester_owner_id", "created_at"]
         )
-        try await database.createChangeTrigger(on: "approval_requests")
+        try await database.createChangeTrigger(on: "approval_requests", redact: ["change"])
     }
 
     func revert(on database: any Database) async throws {

@@ -12,6 +12,10 @@ enum BusinessEventClassification {
     ]
     static let nonEventReasonsByTable: [String: String] = [
         "users": "Global identity and profile data are not public business events",
+        "vendors": "Vendor master data is audited",
+        "vendor_versions": "Immutable vendor history and writer evidence",
+        "vendor_bank_versions": "Immutable bank account history",
+        "vendor_bank_accounts": "Bank changes publish their approval lifecycle",
         "gl_accounts": "Chart of accounts; no public business event in the ledger foundation",
         "fiscal_periods": "Calendar and status changes are audited; approval requests carry transition events",
         "gl_entries": "Ledger entries are audited; approval requests carry posting and reversal transition events",

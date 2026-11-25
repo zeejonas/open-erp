@@ -14,6 +14,8 @@ extension ProposedChange {
         on db: any Database
     ) async throws -> Bool {
         switch self {
+        case .vendorBankCreate, .vendorBankUpdate:
+            return true
         case .groupMemberCreate(let draft), .groupMemberDelete(let draft):
             return try await isControlledGroup(in: [draft.groupId], transitions: transitions, on: db)
         case .groupCompanyCreate(let draft), .groupCompanyDelete(let draft):

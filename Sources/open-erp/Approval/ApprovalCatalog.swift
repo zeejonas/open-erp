@@ -22,7 +22,8 @@ extension Permission {
         switch self {
         case .fiscalPeriodClose, .fiscalPeriodReopen, .glEntryPost, .glEntryReverse:
             .required
-        case .organizationUpdate, .organizationDelete, .companyCreate, .companyUpdate, .companyDelete,
+        case .vendorCreate, .vendorUpdate, .vendorBankCreate, .vendorBankUpdate,
+             .organizationUpdate, .organizationDelete, .companyCreate, .companyUpdate, .companyDelete,
              .organizationUserDelete, .organizationInvitationCreate, .organizationInvitationDelete,
              .roleCreate, .roleUpdate, .roleDelete, .groupCreate, .groupUpdate, .groupDelete,
              .groupMemberCreate, .groupMemberDelete, .groupRoleCreate, .groupRoleDelete,
@@ -70,6 +71,8 @@ enum ApprovalCatalog {
     ]
 
     static let updateFields: [Permission: [String]] = [
+        .vendorUpdate: ["code", "legalName", "dbaName", "taxId", "active", "allowNewPurchasingTxns", "allowNewBills", "allowNewPayments"],
+        .vendorBankUpdate: ["label", "method", "accountNumber", "routingCode", "active"],
         .organizationUpdate: ["code", "name"],
         .companyUpdate: ["code", "name"],
         .glAccountUpdate: ["code", "name", "active"],

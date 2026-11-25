@@ -16,6 +16,7 @@ extension ProposedChange {
         case .organizationUserDelete, .organizationInvitationCreate, .roleUpdate, .roleDelete, .groupDelete,
              .groupMemberCreate, .groupMemberDelete, .groupRoleCreate, .groupRoleDelete,
              .groupCompanyCreate, .groupCompanyDelete, .serviceAccountUpdate,
+             .vendorCreate, .vendorUpdate, .vendorBankCreate, .vendorBankUpdate,
              .approvalPolicyCreate, .approvalPolicyUpdate, .approvalPolicyDelete:
             _ = try await lockOrganization(organizationID, on: db)
         default:
@@ -54,6 +55,14 @@ extension ProposedChange {
             guard LedgerCurrency.isKnown(snapshot.baseCurrency) else {
                 throw Abort(.badRequest, reason: "baseCurrency must be a known uppercase ISO 4217 code")
             }
+        case .vendorCreate(let fields):
+            try await VendorChanges.check(fields, vendorID: nil, organizationID: organizationID, on: db)
+        case .vendorUpdate(let id, let before, let after):
+            try await VendorChanges.checkUpdate(id, before: before, after: after, organizationID: organizationID, on: db)
+        case .vendorBankCreate(let vendorID, let fields):
+            try await VendorChanges.checkBankCreate(fields, vendorID: vendorID, organizationID: organizationID, on: db)
+        case .vendorBankUpdate(let id, let vendorID, let before, let after):
+            try await VendorChanges.checkBankUpdate(id, vendorID: vendorID, before: before, after: after, organizationID: organizationID, on: db)
         case .glAccountCreate(let draft):
             try await GLAccountChanges.checkCreate(draft, organizationID: organizationID, on: db)
         case .glAccountUpdate(let id, let before, let after):
@@ -262,6 +271,14 @@ extension ProposedChange {
             }
             try await company.emit(.companyCreated, on: db)
             return ApprovalWriteResult(company.toGetDTO())
+        case .vendorCreate(let fields):
+            return ApprovalWriteResult(try await VendorChanges.create(fields, organizationID: organizationID, actorID: actorID, on: db))
+        case .vendorUpdate(let id, let before, let after):
+            return ApprovalWriteResult(try await VendorChanges.update(id, before: before, after: after, organizationID: organizationID, actorID: actorID, on: db))
+        case .vendorBankCreate(let vendorID, let fields):
+            return ApprovalWriteResult(try await VendorChanges.createBank(fields, vendorID: vendorID, organizationID: organizationID, actorID: actorID, on: db))
+        case .vendorBankUpdate(let id, let vendorID, let before, let after):
+            return ApprovalWriteResult(try await VendorChanges.updateBank(id, vendorID: vendorID, before: before, after: after, organizationID: organizationID, actorID: actorID, on: db))
         case .glAccountCreate(let draft):
             return ApprovalWriteResult(try await GLAccountChanges.create(draft, organizationID: organizationID, actorID: actorID, on: db))
         case .glAccountUpdate(let id, let before, let after):

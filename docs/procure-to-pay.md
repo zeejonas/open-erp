@@ -17,7 +17,7 @@ A planning aid for the changes that take a purchase order through receipt, bill 
 |---|---|---|---|
 | 1 | Transaction controls | [Archived](../openspec/changes/archive/2026-11-23-add-transaction-controls/proposal.md) | |
 | 2 | [Ledger foundation](#2-ledger-foundation) | [Implemented](../openspec/changes/archive/2026-11-24-add-ledger-foundation/proposal.md) | |
-| 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | Not started | 1, 2 |
+| 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | Vendor implemented, PO proposed | 1, 2 |
 | 4 | [Receipt](#4-receipt) | Not started | 3 |
 | 5 | [Bill and match](#5-bill-and-match) | Not started | 4 |
 | 6 | [Payment](#6-payment) | Not started | 5 |
@@ -30,7 +30,7 @@ A planning aid for the changes that take a purchase order through receipt, bill 
 4. Draft that proposal only. A later proposal written early copies spec text that will change before it is built.
 5. After archiving, update the status table and correct later sections if what was built differs.
 
-Change 3 is the largest. Consider splitting it: vendor master data, the purchase order, then segregation of duties.
+Change 3 is split into vendor master data and PO issue with segregation of duties.
 
 ## Decisions
 
@@ -160,10 +160,6 @@ Vendor ──▶ PO ─────▶ POLine ◀────── ReceiptLine 
 |---|---|---|
 | Procurement documents | Need their own currency and a link to a GL entry | 3 onward |
 | `Payable`, `PurchaseReceipt` | No posting date; `Payment` has a payment date only | 4 onward |
-| `Vendor` | Soft delete breaks eager loads of old documents; use an `active` flag | 3 |
-| `Vendor` | `init` never sets the three `allow_*` flags or `credit_limit`; reading them before a refetch crashes | 3 |
-| `Vendor` | Bank details are a comment; `tax_id` would enter the append-only audit log, whose retention is indefinite | 3 |
-| `Vendor` | `credit_limit` has no currency | 3 |
 | `PurchaseOrder`, `PurchaseOrderLine` | No revisions, match policy, unit of measure or item type | 3 |
 | `PurchaseReceiptLine` | Quantity only; no rejection or return. Can cite another PO's line, because tenant keys check only the organization | 4 |
 | `PurchaseReceipt` | Repeats the company, which can differ from its PO's | 4 |
@@ -189,19 +185,32 @@ Department, location, and project dimensions and the `GLJournal` book are deferr
 
 ### 3. Vendor and purchase order
 
-**Delivers:** vendors with versioned encrypted bank accounts, POs with revisions, `purchase_order:issue`, and the segregation-of-duties engine with `vendor.write`, `po.write` and `po.approve`.
+Vendor permissions apply across the organization. The first bank destination,
+each change and each retirement require an independent person with the
+corresponding bank grant. Matching approval policies can add further sign-offs.
+The purchase-order change consumes the resulting vendor versions.
+[Vendor master data](../openspec/changes/add-vendor-master-data/proposal.md) · [Purchase-order issue and duty rules](../openspec/changes/add-purchase-order-issue/proposal.md)
+
+PO issue can pin `vendor_versions(organization_id, vendor_id, id)`. Select the
+row matching the vendor's current `revision` while holding the organization
+mutation lock. The pinned row keeps its ordinary field snapshot and
+`field_writers`, a map from field name (including `creator` and each
+`bank.<destination UUID>.<field>`) to the effective human writer. Take the distinct
+values for the PO's vendor writer set. `created_by` identifies the requester
+of that revision and `approval_request_id` links the independent decisions.
+Historical reads use the pinned ID even after the vendor becomes inactive.
+
+**Delivers:** vendors with versioned bank accounts, POs with revisions, `purchase_order:issue`, and the segregation-of-duties engine with `vendor.write`, `po.write` and `po.approve`.
 
 **Explore first:**
-- Encryption and redaction together: the webhook secret code is a precedent for encryption, but tax and bank fields must also stay out of audit rows and approval payloads.
 - The chain query for segregation of duties, with realistic volumes.
 
 **Open questions:**
-- Vendors have no company, while transition permissions are company-level. What level are vendor permissions, and does a vendor bank change need a second person? Today's controlled-change rules do not cover vendors.
 - Goods and services: start with an item type and optional manufacturer, part number and vendor SKU text. Defer an item catalog?
 - Unit of measure: require the same unit on PO, receipt and bill lines, with no conversion?
 - Services: does a line match by quantity or by amount?
 - How does a revision treat quantity already received or billed? It must not go below either.
-- What closes a PO: full receipt and billing, or a person? Does `credit_limit` block issue?
+- What closes a PO: full receipt and billing, or a person?
 - Does a two-way line need its own approval tier? A two-way, auto-approved PO can be one person's work.
 
 **Done when:** every [transaction-controls](../openspec/specs/transaction-controls/spec.md) transition scenario passes through the issue route, and a drafter who did not submit cannot approve when a rule forbids it.
