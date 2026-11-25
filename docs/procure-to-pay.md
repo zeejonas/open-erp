@@ -17,7 +17,7 @@ A planning aid for the changes that take a purchase order through receipt, bill 
 |---|---|---|---|
 | 1 | Transaction controls | [Archived](../openspec/changes/archive/2026-11-23-add-transaction-controls/proposal.md) | |
 | 2 | [Ledger foundation](#2-ledger-foundation) | [Implemented](../openspec/changes/archive/2026-11-24-add-ledger-foundation/proposal.md) | |
-| 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | [Vendor implemented](../openspec/changes/archive/2026-11-24-add-vendor-master-data/proposal.md), PO proposed | 1, 2 |
+| 3 | [Vendor and purchase order](#3-vendor-and-purchase-order) | Implemented: [vendor](../openspec/changes/archive/2026-11-24-add-vendor-master-data/proposal.md), [purchase order](../openspec/changes/archive/2026-11-25-add-purchase-order-issue/proposal.md) | 1, 2 |
 | 4 | [Receipt](#4-receipt) | Not started | 3 |
 | 5 | [Bill and match](#5-bill-and-match) | Not started | 4 |
 | 6 | [Payment](#6-payment) | Not started | 5 |
@@ -188,32 +188,16 @@ Department, location, and project dimensions and the `GLJournal` book are deferr
 Vendor permissions apply across the organization. The first bank destination,
 each change and each retirement require an independent person with the
 corresponding bank grant. Matching approval policies can add further sign-offs.
-The purchase-order change consumes the resulting vendor versions.
-[Vendor master data](../openspec/changes/archive/2026-11-24-add-vendor-master-data/proposal.md) · [Purchase-order issue and duty rules](../openspec/changes/add-purchase-order-issue/proposal.md)
+Purchase orders pin the resulting vendor versions.
+[Vendor master data](../openspec/changes/archive/2026-11-24-add-vendor-master-data/proposal.md) · [Purchase-order issue and duty rules](../openspec/changes/archive/2026-11-25-add-purchase-order-issue/proposal.md)
 
-PO issue can pin `vendor_versions(organization_id, vendor_id, id)`. Select the
-row matching the vendor's current `revision` while holding the organization
-mutation lock. The pinned row keeps its ordinary field snapshot and
-`field_writers`, a map from field name (including `creator` and each
-`bank.<destination UUID>.<field>`) to the effective human writer. Take the distinct
-values for the PO's vendor writer set. `created_by` identifies the requester
-of that revision and `approval_request_id` links the independent decisions.
-Historical reads use the pinned ID even after the vendor becomes inactive.
+A draft freezes in place when it is issued. Issue pins `vendor_versions(organization_id, vendor_id, id)` for the vendor's current revision while holding a shared lock on the vendor, and its `field_writers` supply the vendor writers for duty rules. Approval requests, the company, the vendor, the order and GL accounts lock in that order. Historical reads use the pinned ID even after the vendor becomes inactive.
 
-**Delivers:** vendors with versioned bank accounts, POs with revisions, `purchase_order:issue`, and the segregation-of-duties engine with `vendor.write`, `po.write` and `po.approve`.
+Duty rules are versioned per company over `vendor.write`, `po.write` and `po.approve`. `document_actions` records who wrote, adopted and approved each revision. An approval request whose earlier approver a newer rule disqualifies fails when it applies.
 
-**Explore first:**
-- The chain query for segregation of duties, with realistic volumes.
+Lines match by quantity with a fixed unit, or by amount for services, and carry an item type with optional manufacturer, part number and vendor SKU. Only an approved short-close closes an order so far. `containsTwoWay` lets a policy route orders with a two-way line.
 
-**Open questions:**
-- Goods and services: start with an item type and optional manufacturer, part number and vendor SKU text. Defer an item catalog?
-- Unit of measure: require the same unit on PO, receipt and bill lines, with no conversion?
-- Services: does a line match by quantity or by amount?
-- How does a revision treat quantity already received or billed? It must not go below either.
-- What closes a PO: full receipt and billing, or a person?
-- Does a two-way line need its own approval tier? A two-way, auto-approved PO can be one person's work.
-
-**Done when:** every [transaction-controls](../openspec/specs/transaction-controls/spec.md) transition scenario passes through the issue route, and a drafter who did not submit cannot approve when a rule forbids it.
+Receipt and billing must supply `PurchaseOrderChanges.consumption`, which returns nothing today, under the order lock. Amendments already check its floors. [Purchase orders](../openspec/specs/purchase-orders/spec.md) · [Duty rules](../openspec/specs/procurement-duty-rules/spec.md)
 
 ### 4. Receipt
 

@@ -3,9 +3,7 @@
 ## Purpose
 
 Company-scoped authorization, company access review, second-person approval of control changes, and the policy rules every financial transition follows.
-
 ## Requirements
-
 ### Requirement: Company-level enforcement
 A user SHALL hold a company-level permission at a company only if their active membership belongs, through an active group membership, to an active group in that organization that holds an active attachment to an active company-level role whose permissions include it, and that group has active eligibility at that active company. An organization-level role SHALL NOT grant a company-level permission. A route that requires a company-level permission SHALL respond `403 Forbidden` when the caller does not hold it at the named company, including when the company does not exist, is deleted, or belongs to another organization.
 
@@ -131,7 +129,7 @@ A request for a controlled change SHALL have one second-person track in addition
 - **THEN** the system responds `404 Not Found`
 
 ### Requirement: Transition evaluation
-A transition SHALL be evaluated with its permission, company, amount, and currency. The amount SHALL be zero or greater, and a transition of a document with a negative total SHALL use the total's magnitude. An active policy SHALL match when its permission equals the transition's, it names no company or the transition's company, and it names no currency or it names the transition's currency and the amount is at least its minimum and less than its maximum, where an absent bound does not limit. Every matching policy SHALL apply. When no policy matches, the transition SHALL be rejected. When every matching policy has no stages, the transition SHALL be allowed. Otherwise it SHALL be held until every track with stages is approved.
+A transition SHALL be evaluated with its permission, company, amount, and currency. The amount SHALL be zero or greater, and a transition of a document with a negative total SHALL use the total's magnitude. An active policy SHALL match when its permission equals the transition's, it names no company or the transition's company, and it names no currency or it names the transition's currency and the amount is at least its minimum and less than its maximum, where an absent bound does not limit. For `purchase_order:issue`, a populated `containsTwoWay` condition SHALL also equal whether the pinned draft has at least one two-way line. The transition SHALL derive this value from the draft. Every matching policy SHALL apply. When no policy matches, the transition SHALL be rejected. When every matching policy has no stages, the transition SHALL be allowed. Otherwise it SHALL be held until every track with stages is approved.
 
 #### Scenario: No matching policy
 - **WHEN** a transition's amount falls in a gap between two policies' ranges
@@ -160,6 +158,14 @@ A transition SHALL be evaluated with its permission, company, amount, and curren
 #### Scenario: Another organization's policy
 - **WHEN** organization A has a matching policy and a transition of organization B has none
 - **THEN** the transition of B is rejected
+
+#### Scenario: A mixed order triggers additional review
+- **WHEN** a general zero-stage policy and a staged containsTwoWay=true policy both otherwise cover a PO with one two-way and one three-way line
+- **THEN** both policies match and issue waits for the staged policy
+
+#### Scenario: Three-way-only policy
+- **WHEN** the only policy otherwise covering a mixed PO requires containsTwoWay=false
+- **THEN** the transition is rejected
 
 ### Requirement: Transition evidence
 The system SHALL respond `409 Conflict` to a rejected transition and SHALL write nothing. An allowed transition SHALL create an approval request with status `applied` and one approved track per matching policy version, in the same transaction as the transition. A held transition SHALL create a pending request whose zero-stage tracks are already approved. Before a held transition applies, the system SHALL recheck that the requester holds the permission at the transition's company.
@@ -190,3 +196,15 @@ Every bank creation, change and retirement SHALL add the existing second-person 
 #### Scenario: Policy approval alone
 - **WHEN** a policy approver who lacks the bank mutation grant approves a held bank change
 - **THEN** the second-person track stays pending and an override cannot activate it
+
+### Requirement: Controlled company duty-rule changes
+
+Replacing a company's duty rule set SHALL be a controlled change even for its first version or an empty replacement. Both the requester and independent reviewer SHALL be authenticated people holding the active company-level edit grant at the named company. The system SHALL serialize governance with issue and decision checks. Both API and operator override SHALL refuse this change.
+
+#### Scenario: Grant in wrong company
+- **WHEN** another person has the rule edit grant only in company West and is the sole proposed second person for a change in East
+- **THEN** submission returns 409, no request is created and East's active version is unchanged
+
+#### Scenario: Two replacements share a base
+- **WHEN** two held replacements name the same current rule version and both receive final approval
+- **THEN** at most one becomes effective and the stale request fails without overwriting it
