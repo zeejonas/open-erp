@@ -18,6 +18,8 @@ enum ProposedChange: Codable, Equatable, Sendable {
     case fiscalPeriodReopen(id: UUID, companyID: UUID)
     case glEntryPost(id: UUID, companyID: UUID, revision: Int)
     case glEntryReverse(id: UUID, companyID: UUID, postingDate: CalendarDate)
+    case purchaseOrderIssue(PurchaseOrderIssue)
+    case procurementDutyRuleUpdate(companyID: UUID, before: DutyRuleSet, after: DutyRuleSet)
     case organizationUserDelete(userID: UUID)
     case organizationInvitationCreate(InvitationDraft)
     case organizationInvitationDelete(id: UUID)
@@ -69,6 +71,8 @@ enum ProposedChange: Codable, Equatable, Sendable {
         case .fiscalPeriodReopen: .fiscalPeriodReopen
         case .glEntryPost: .glEntryPost
         case .glEntryReverse: .glEntryReverse
+        case .purchaseOrderIssue: .purchaseOrderIssue
+        case .procurementDutyRuleUpdate: .procurementDutyRuleUpdate
         case .organizationUserDelete: .organizationUserDelete
         case .organizationInvitationCreate: .organizationInvitationCreate
         case .organizationInvitationDelete: .organizationInvitationDelete
@@ -111,6 +115,8 @@ enum ProposedChange: Codable, Equatable, Sendable {
         case .vendorCreate, .vendorBankCreate, .glAccountCreate, .fiscalPeriodCreate: nil
         case .fiscalPeriodClose(let id, _), .fiscalPeriodReopen(let id, _): id
         case .glEntryPost(let id, _, _), .glEntryReverse(let id, _, _): id
+        case .purchaseOrderIssue(let issue): issue.purchaseOrderId
+        case .procurementDutyRuleUpdate(let companyID, _, _): companyID
         case .organizationUserDelete(let userID): userID
         case .organizationInvitationDelete(let id): id
         case .roleUpdate(let id, _, _), .roleDelete(let id, _): id
@@ -139,6 +145,8 @@ enum ProposedChange: Codable, Equatable, Sendable {
             return after.changes(from: before)
         case .glAccountUpdate(_, let before, let after):
             return differing(["code": before.code != after.code, "name": before.name != after.name, "active": before.active != after.active])
+        case .procurementDutyRuleUpdate(_, let before, let after):
+            return differing(["rules": Set(before.rules.map(Set.init)) != Set(after.rules.map(Set.init))])
         case .roleUpdate(_, let before, let after):
             return differing([
                 "name": before.name != after.name,
@@ -160,8 +168,11 @@ enum ProposedChange: Codable, Equatable, Sendable {
         case .fiscalPeriodCreate(let creation):
             return [creation.companyId]
         case .fiscalPeriodClose(_, let companyID), .fiscalPeriodReopen(_, let companyID),
-             .glEntryPost(_, let companyID, _), .glEntryReverse(_, let companyID, _):
+             .glEntryPost(_, let companyID, _), .glEntryReverse(_, let companyID, _),
+             .procurementDutyRuleUpdate(let companyID, _, _):
             return [companyID]
+        case .purchaseOrderIssue(let issue):
+            return [issue.companyId]
         case .groupCompanyCreate(let draft), .groupCompanyDelete(let draft):
             return [draft.companyId]
         case .groupUpdate(let id, _, _), .groupDelete(let id, _):
@@ -255,6 +266,11 @@ extension ProposedChange {
         case .glEntryReverse(_, let companyID, let postingDate):
             try container.encode(companyID, forKey: .companyId)
             try container.encode(postingDate, forKey: .postingDate)
+        case .purchaseOrderIssue(let issue):
+            try container.encode(issue, forKey: .after)
+        case .procurementDutyRuleUpdate(_, let before, let after):
+            try container.encode(before, forKey: .before)
+            try container.encode(after, forKey: .after)
         case .organizationUserDelete:
             break
         case .organizationInvitationCreate(let draft):
@@ -395,6 +411,14 @@ extension ProposedChange {
                 id: try container.decode(UUID.self, forKey: .targetId),
                 companyID: try container.decode(UUID.self, forKey: .companyId),
                 postingDate: try container.decode(CalendarDate.self, forKey: .postingDate)
+            )
+        case .purchaseOrderIssue:
+            self = .purchaseOrderIssue(try container.decode(PurchaseOrderIssue.self, forKey: .after))
+        case .procurementDutyRuleUpdate:
+            self = .procurementDutyRuleUpdate(
+                companyID: try container.decode(UUID.self, forKey: .targetId),
+                before: try container.decode(DutyRuleSet.self, forKey: .before),
+                after: try container.decode(DutyRuleSet.self, forKey: .after)
             )
         case .organizationUserDelete:
             self = .organizationUserDelete(userID: try container.decode(UUID.self, forKey: .targetId))

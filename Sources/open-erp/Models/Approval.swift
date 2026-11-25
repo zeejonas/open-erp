@@ -31,6 +31,9 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
     @OptionalField(key: "max_amount")
     var maxAmount: Decimal?
 
+    @OptionalField(key: "contains_two_way")
+    var containsTwoWay: Bool?
+
     @Field(key: "current_version")
     var currentVersion: Int
 
@@ -56,6 +59,7 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
         currency: String? = nil,
         minAmount: Decimal? = nil,
         maxAmount: Decimal? = nil,
+        containsTwoWay: Bool? = nil,
         currentVersion: Int,
         createdByID: UUID?
     ) {
@@ -67,6 +71,7 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
         self.currency = currency
         self.minAmount = minAmount
         self.maxAmount = maxAmount
+        self.containsTwoWay = containsTwoWay
         self.currentVersion = currentVersion
         self.$createdBy.id = createdByID
     }
@@ -100,6 +105,7 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
             currency: currency,
             minAmount: minAmount?.description,
             maxAmount: maxAmount?.description,
+            containsTwoWay: containsTwoWay,
             stages: stages
         ).normalized()
     }
@@ -115,6 +121,7 @@ final class ApprovalPolicy: Model, @unchecked Sendable {
             currency: definition.currency,
             minAmount: definition.minAmount,
             maxAmount: definition.maxAmount,
+            containsTwoWay: definition.containsTwoWay,
             currentVersion: currentVersion,
             stages: definition.stages,
             createdById: $createdBy.id,

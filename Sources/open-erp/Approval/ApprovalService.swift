@@ -111,6 +111,11 @@ enum ApprovalActions {
             return try await db.auditedTransaction(context.forApproval(requestID)) { database in
                 let approval = try await lockApprovalRequest(requestID, organizationID: organizationID, on: database)
                 try requirePending(approval)
+                if case .purchaseOrderIssue(let issue) = approval.change {
+                    try await PurchaseOrderChanges.lockDocuments(
+                        of: issue.purchaseOrderId, companyID: issue.companyId, organizationID: organizationID, on: database
+                    )
+                }
                 let decisions = try await recordApprovals(
                     approval,
                     userID: userID,
@@ -355,6 +360,7 @@ private struct EligibleTrack {
     var qualifyingGroupIDs: [UUID]
     /// `nil` in a second-person track, which one approval completes.
     var definition: ApprovalPolicyDefinition?
+    var dutyRuleVersion: Int?
 }
 
 private func recordApprovals(
@@ -379,7 +385,8 @@ private func recordApprovals(
             decidedByID: userID,
             operatorName: nil,
             qualifyingGroupIDs: item.qualifyingGroupIDs,
-            comment: nil
+            comment: nil,
+            dutyRuleVersion: item.dutyRuleVersion
         )
         try await decision.insert(for: approval, on: db)
         recorded.append(decision)
@@ -427,6 +434,11 @@ private func eligibleTracks(
         .filter(\.$status == ApprovalTrackStatus.pending.rawValue)
         .with(\.$policyVersion)
         .all()
+    var dutyRuleVersion: Int?
+    if approving, case .purchaseOrderIssue(let issue) = approval.change {
+        dutyRuleVersion = try await ProcurementDuties.ruleVersion(approving: approval, issue: issue, userID: userID, on: db)
+        if dutyRuleVersion == nil { return [] }
+    }
     var eligible: [EligibleTrack] = []
     for track in tracks {
         let qualifying = try await qualifyingGroups(track, of: approval, userID: userID, groups: groups, on: db)
@@ -443,7 +455,8 @@ private func eligibleTracks(
             trackID: try track.requireID(),
             stage: track.currentStage,
             qualifyingGroupIDs: qualifying.sorted { $0.uuidString < $1.uuidString },
-            definition: track.policyVersion?.definition
+            definition: track.policyVersion?.definition,
+            dutyRuleVersion: dutyRuleVersion
         ))
     }
     return eligible
@@ -525,7 +538,7 @@ func applyChange(of approval: ApprovalRequest, on db: any Database) async throws
        try await !approval.hasSecondPersonTrack(on: db) {
         throw Abort(.conflict, reason: "This change now needs approval from a second person; submit it again")
     }
-    _ = try await approval.change.apply(on: db, actorID: requesterID, organizationID: organizationID)
+    _ = try await approval.change.apply(on: db, actorID: requesterID, organizationID: organizationID, approval: approval)
     approval.status = ApprovalRequestStatus.applied.rawValue
     try await approval.save(on: db)
     try await approval.emit(.approvalRequestApplied, on: db)

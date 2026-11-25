@@ -281,7 +281,7 @@ private func entryDraft(
     ])
 }
 
-private func expectConflict(
+func expectConflict(
     _ response: TestingHTTPResponse, naming reason: String, sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
     try #require(response.status == .conflict, "\(response.body.string)", sourceLocation: sourceLocation)

@@ -47,8 +47,9 @@ extension OpenERPTests {
                 "vendor:create", "vendor:update", "vendor_bank_account:create", "vendor_bank_account:update",
                 "gl_account:create", "gl_account:update", "fiscal_period:create",
                 "fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse",
+                "purchase_order:issue", "procurement_duty_rule:update",
             ])
-            let required: Set<String> = ["fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse"]
+            let required: Set<String> = ["fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse", "purchase_order:issue"]
             #expect(Set(entries.filter { $0.mode == .required }.map(\.permission)) == required)
             #expect(Set(entries.filter { $0.mode == .optional }.map(\.permission)) == permissions.subtracting(required))
             #expect(entries.first { $0.permission == "gl_account:update" }?.fields == ["code", "name", "active"])
@@ -57,14 +58,14 @@ extension OpenERPTests {
             #expect(entries.first { $0.permission == "company:update" }?.fields == ["code", "name"])
             #expect(entries.first { $0.permission == "role:update" }?.fields == ["name", "permissions"])
             #expect(entries.first { $0.permission == "group:update" }?.fields == ["name"])
-            #expect(entries.first { $0.permission == "approval_policy:update" }?.fields == ["name", "fields", "companyId", "currency", "minAmount", "maxAmount", "stages"])
+            #expect(entries.first { $0.permission == "approval_policy:update" }?.fields == ["name", "fields", "companyId", "currency", "minAmount", "maxAmount", "containsTwoWay", "stages"])
             let scoped = Set(entries.filter(\.companyScope).map(\.permission))
             #expect(scoped == Set([
                 "company:update", "company:delete",
                 "group:update", "group:delete",
                 "group_member:create", "group_member:delete",
                 "group_role:create", "group_role:delete",
-                "group_company:create", "group_company:delete", "fiscal_period:create",
+                "group_company:create", "group_company:delete", "fiscal_period:create", "procurement_duty_rule:update",
             ]).union(required))
         }
     }

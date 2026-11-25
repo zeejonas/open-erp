@@ -20,7 +20,7 @@ enum ApprovalMode: String, Codable, CaseIterable, Sendable {
 extension Permission {
     var approvalMode: ApprovalMode {
         switch self {
-        case .fiscalPeriodClose, .fiscalPeriodReopen, .glEntryPost, .glEntryReverse:
+        case .fiscalPeriodClose, .fiscalPeriodReopen, .glEntryPost, .glEntryReverse, .purchaseOrderIssue:
             .required
         case .vendorCreate, .vendorUpdate, .vendorBankCreate, .vendorBankUpdate,
              .organizationUpdate, .organizationDelete, .companyCreate, .companyUpdate, .companyDelete,
@@ -29,7 +29,8 @@ extension Permission {
              .groupMemberCreate, .groupMemberDelete, .groupRoleCreate, .groupRoleDelete,
              .groupCompanyCreate, .groupCompanyDelete, .approvalPolicyCreate, .approvalPolicyUpdate,
              .approvalPolicyDelete, .webhookSubscriptionCreate, .webhookSubscriptionUpdate, .webhookSubscriptionDelete,
-             .serviceAccountCreate, .serviceAccountUpdate, .serviceAccountDelete, .glAccountCreate, .glAccountUpdate, .fiscalPeriodCreate:
+             .serviceAccountCreate, .serviceAccountUpdate, .serviceAccountDelete, .glAccountCreate, .glAccountUpdate, .fiscalPeriodCreate,
+             .procurementDutyRuleUpdate:
             .optional
         default: .never
         }
@@ -68,6 +69,7 @@ enum ApprovalCatalog {
         .groupRoleDelete,
         .groupCompanyCreate,
         .groupCompanyDelete,
+        .procurementDutyRuleUpdate,
     ]
 
     static let updateFields: [Permission: [String]] = [
@@ -78,7 +80,8 @@ enum ApprovalCatalog {
         .glAccountUpdate: ["code", "name", "active"],
         .roleUpdate: ["name", "permissions"],
         .groupUpdate: ["name"],
-        .approvalPolicyUpdate: ["name", "fields", "companyId", "currency", "minAmount", "maxAmount", "stages"],
+        .approvalPolicyUpdate: ["name", "fields", "companyId", "currency", "minAmount", "maxAmount", "containsTwoWay", "stages"],
+        .procurementDutyRuleUpdate: ["rules"],
         .webhookSubscriptionUpdate: ["name", "url", "eventTypes", "companyIds", "enabled", "rotateSecret"],
         .serviceAccountUpdate: ["name", "description", "ownerId", "subject", "enabled"],
     ]
@@ -122,6 +125,8 @@ struct ApprovalPolicyDefinition: Content, Equatable {
     var minAmount: String?
     /// Exclusive.
     var maxAmount: String?
+    /// Limits a purchase order policy to orders with, or without, a two-way line.
+    var containsTwoWay: Bool?
     var stages: [ApprovalStageDTO]
 
     func normalized() -> ApprovalPolicyDefinition {
@@ -146,6 +151,7 @@ struct ApprovalPolicyDefinition: Content, Equatable {
         if prior.currency != after.currency { changed.insert("currency") }
         if prior.minAmount != after.minAmount { changed.insert("minAmount") }
         if prior.maxAmount != after.maxAmount { changed.insert("maxAmount") }
+        if prior.containsTwoWay != after.containsTwoWay { changed.insert("containsTwoWay") }
         if prior.stages != after.stages { changed.insert("stages") }
         return changed
     }

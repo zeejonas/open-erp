@@ -9,6 +9,7 @@ struct GetApprovalPolicyDTO: Content {
     var currency: String?
     var minAmount: String?
     var maxAmount: String?
+    var containsTwoWay: Bool?
     var currentVersion: Int
     var stages: [ApprovalStageDTO]
     var createdById: UUID?

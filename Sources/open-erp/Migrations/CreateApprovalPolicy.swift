@@ -16,6 +16,7 @@ struct CreateApprovalPolicy: AsyncMigration {
             .field("currency", .string)
             .field("min_amount", Self.amount)
             .field("max_amount", Self.amount)
+            .field("contains_two_way", .bool)
             .field("current_version", .int, .required)
             .field("created_by", .uuid, .references("users", "id"))
             .field("updated_by", .uuid, .references("users", "id"))

@@ -9,6 +9,8 @@ struct Transition {
     /// Zero or greater. A document with a negative total uses the total's magnitude.
     var amount: Decimal
     var currency: String
+    /// Whether any line skips receipt matching, for a purchase order.
+    var containsTwoWay: Bool?
 
     func matchingPolicies(_ policies: [ApprovalPolicy]) -> [ApprovalPolicy] {
         policies.filter(isMatched)
@@ -20,6 +22,7 @@ struct Transition {
               policy.permission == permission.rawValue,
               policy.$company.id == nil || policy.$company.id == companyID
         else { return false }
+        if let condition = policy.containsTwoWay, condition != containsTwoWay { return false }
         guard let policyCurrency = policy.currency else { return true }
         return policyCurrency == currency
             && policy.minAmount.map { amount >= $0 } ?? true
@@ -51,6 +54,10 @@ func submitTransition(
         organizationID: organizationID,
         on: db
     )
+    if case .purchaseOrderIssue(let issue) = change {
+        _ = try await ProcurementDuties.evidence(of: approval, issue: issue, on: db)
+        try await ProcurementDuties.requireStaffing(of: approval, issue: issue, on: db)
+    }
     // Use the same immutable policy versions for execution and evidence.
     if try await pendingTrackCount(approval, on: db) == 0 {
         try await applyChange(of: approval, on: db)

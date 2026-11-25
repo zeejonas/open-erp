@@ -26,6 +26,9 @@ func validatePolicy(
             throw Abort(.badRequest, reason: "Company must be an active company in this organization")
         }
     }
+    guard definition.containsTwoWay == nil || permission == .purchaseOrderIssue else {
+        throw Abort(.badRequest, reason: "containsTwoWay is only allowed on \(Permission.purchaseOrderIssue.rawValue)")
+    }
     try validateTransitionRules(definition, mode: permission.approvalMode)
     let access = try await AccessSnapshot.load(organizationID: organizationID, on: db)
     for (index, stage) in definition.stages.enumerated() {
@@ -43,7 +46,7 @@ func validatePolicy(
             guard try await AccessGroup.query(on: db, organizationID: organizationID).filter(\.$id == slot.groupId).first() != nil else {
                 throw Abort(.badRequest, reason: "Group must be an active group in this organization")
             }
-            let members = access.groupsByMember.values.count { $0.contains(slot.groupId) }
+            let members = access.eligibleMembers(for: permission).values.count { $0.contains(slot.groupId) }
             guard slot.required <= members else {
                 throw Abort(.badRequest, reason: "Stage \(index + 1) slot requires \(slot.required) approvals but the group has \(members) active members")
             }
@@ -112,14 +115,15 @@ extension AccessSnapshot {
     func canComplete(_ stage: ApprovalStageDTO, for permission: Permission, at companyID: UUID?) -> Bool {
         let slots = stage.slots.map { (groupID: $0.groupId, required: $0.required) }
         let groupIDs = Set(slots.map(\.groupID))
-        let approvers = groupsByMember.filter { !$0.value.isDisjoint(with: groupIDs) }
+        let members = eligibleMembers(for: permission)
+        let approvers = members.filter { !$0.value.isDisjoint(with: groupIDs) }
         // Bound the matcher allocation even for invalid user-supplied counts.
         guard slots.allSatisfy({ $0.required <= approvers.count }),
               stageIsComplete(approvers: Array(approvers.values), slots: slots)
         else { return false }
         let approversByPerson = Dictionary(grouping: approvers) { person(for: $0.key) }
         let companies = companyID.map { [$0] } ?? Set(companiesByGroup.values.joined())
-        let requesters = Set(groupsByMember.keys.filter { memberID in
+        let requesters = Set(members.keys.filter { memberID in
             if permission.level == .company {
                 return companies.contains { permissions(for: memberID, at: $0).contains(permission) }
             }

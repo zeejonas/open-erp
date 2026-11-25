@@ -14,7 +14,7 @@ extension ProposedChange {
         on db: any Database
     ) async throws -> Bool {
         switch self {
-        case .vendorBankCreate, .vendorBankUpdate:
+        case .vendorBankCreate, .vendorBankUpdate, .procurementDutyRuleUpdate:
             return true
         case .groupMemberCreate(let draft), .groupMemberDelete(let draft):
             return try await isControlledGroup(in: [draft.groupId], transitions: transitions, on: db)
@@ -87,17 +87,30 @@ extension ApprovalRequest {
         else {
             return []
         }
-        let held = try await grants(level: .organization, organizationID: $organization.id, on: db)
+        let query: QueryBuilder<RolePermission>
+        if let companyID = try await grantCompanyID(on: db) {
+            query = companyGrants(organizationID: $organization.id, on: db).filter(Company.self, \.$id == companyID)
+        } else {
+            query = grants(level: .organization, organizationID: $organization.id, on: db)
+        }
+        let held = try await query
             .held(by: userID, organizationID: $organization.id)
             .filter(\.$permission == permission)
             .all()
         return Set(try held.map { try $0.joined(AccessGroup.self).requireID() })
     }
 
+    /// The company where a second person must hold a company-level permission.
+    private func grantCompanyID(on db: any Database) async throws -> UUID? {
+        guard Permission(rawValue: permission)?.level == .company else { return nil }
+        return try await change.companyContext(on: db).first
+    }
+
     func hasEligibleSecondPerson(on db: any Database) async throws -> Bool {
         guard let permission = Permission(rawValue: permission) else { return false }
         let access = try await AccessSnapshot.load(organizationID: $organization.id, on: db)
-        for userID in access.holders(of: permission)
+        let holders = try await grantCompanyID(on: db).map { access.holders(of: permission, at: $0) } ?? access.holders(of: permission)
+        for userID in holders
         where try await !secondPersonGroups(for: userID, on: db).isEmpty {
             return true
         }

@@ -17,6 +17,7 @@ extension ProposedChange {
              .groupMemberCreate, .groupMemberDelete, .groupRoleCreate, .groupRoleDelete,
              .groupCompanyCreate, .groupCompanyDelete, .serviceAccountUpdate,
              .vendorCreate, .vendorUpdate, .vendorBankCreate, .vendorBankUpdate,
+             .procurementDutyRuleUpdate,
              .approvalPolicyCreate, .approvalPolicyUpdate, .approvalPolicyDelete:
             _ = try await lockOrganization(organizationID, on: db)
         default:
@@ -72,6 +73,10 @@ extension ProposedChange {
         case .fiscalPeriodClose(let id, let companyID), .fiscalPeriodReopen(let id, let companyID):
             let target: FiscalPeriodStatus = permission == .fiscalPeriodClose ? .closed : .open
             try await FiscalPeriodChanges.checkStatus(id, companyID: companyID, organizationID: organizationID, target: target, on: db)
+        case .purchaseOrderIssue(let issue):
+            try await PurchaseOrderChanges.checkIssue(issue, organizationID: organizationID, on: db)
+        case .procurementDutyRuleUpdate(let companyID, let before, let after):
+            try await ProcurementDuties.checkUpdate(companyID: companyID, before: before, after: after, organizationID: organizationID, on: db)
         case .glEntryPost(let id, let companyID, let revision):
             try await GLEntryChanges.checkPost(id, companyID: companyID, organizationID: organizationID, revision: revision, on: db)
         case .glEntryReverse(let id, let companyID, let date):
@@ -188,6 +193,7 @@ extension ProposedChange {
             try throwIfStale(changed.contains("currency") && current.currency != before.normalized().currency)
             try throwIfStale(changed.contains("minAmount") && current.minAmount != before.normalized().minAmount)
             try throwIfStale(changed.contains("maxAmount") && current.maxAmount != before.normalized().maxAmount)
+            try throwIfStale(changed.contains("containsTwoWay") && current.containsTwoWay != before.containsTwoWay)
             try throwIfStale(changed.contains("stages") && current.stages != before.normalized().stages)
             let after = after.normalized()
             var result = current
@@ -197,6 +203,7 @@ extension ProposedChange {
             if changed.contains("currency") { result.currency = after.currency }
             if changed.contains("minAmount") { result.minAmount = after.minAmount }
             if changed.contains("maxAmount") { result.maxAmount = after.maxAmount }
+            if changed.contains("containsTwoWay") { result.containsTwoWay = after.containsTwoWay }
             if changed.contains("stages") { result.stages = after.stages }
             try await validatePolicy(result, on: db, organizationID: organizationID)
         case .approvalPolicyDelete(let id, _):
@@ -204,7 +211,9 @@ extension ProposedChange {
         }
     }
 
-    func apply(on db: any Database, actorID: UUID, organizationID: UUID) async throws -> ApprovalWriteResult {
+    func apply(
+        on db: any Database, actorID: UUID, organizationID: UUID, approval: ApprovalRequest? = nil
+    ) async throws -> ApprovalWriteResult {
         switch self {
         case .webhookSubscriptionCreate(let config):
             return ApprovalWriteResult(try await WebhookSubscriptionService.create(config, organizationID: organizationID, actorID: actorID, on: db))
@@ -289,6 +298,14 @@ extension ProposedChange {
             let target: FiscalPeriodStatus = permission == .fiscalPeriodClose ? .closed : .open
             return ApprovalWriteResult(try await FiscalPeriodChanges.setStatus(
                 id, companyID: companyID, organizationID: organizationID, target: target, actorID: actorID, on: db
+            ))
+        case .purchaseOrderIssue(let issue):
+            guard let approval else { throw Abort(.internalServerError, reason: "A purchase order issue needs its approval request") }
+            try await PurchaseOrderChanges.applyIssue(issue, approval: approval, on: db)
+            return ApprovalWriteResult(HTTPStatus.ok)
+        case .procurementDutyRuleUpdate(let companyID, _, let after):
+            return ApprovalWriteResult(try await ProcurementDuties.update(
+                companyID: companyID, to: after, organizationID: organizationID, actorID: actorID, on: db
             ))
         case .glEntryPost(let id, let companyID, _):
             try await GLEntryChanges.post(id, companyID: companyID, organizationID: organizationID, actorID: actorID, on: db)
@@ -478,6 +495,7 @@ extension ProposedChange {
                     currency: definition.currency,
                     minAmount: definition.minAmount.flatMap(Decimal.init(amount:)),
                     maxAmount: definition.maxAmount.flatMap(Decimal.init(amount:)),
+                    containsTwoWay: definition.containsTwoWay,
                     currentVersion: 1,
                     createdByID: actorID
                 )
@@ -517,6 +535,10 @@ extension ProposedChange {
             if changed.contains("currency") {
                 policy.currency = after.currency
                 result.currency = after.currency
+            }
+            if changed.contains("containsTwoWay") {
+                policy.containsTwoWay = after.containsTwoWay
+                result.containsTwoWay = after.containsTwoWay
             }
             if changed.contains("minAmount") {
                 policy.minAmount = after.minAmount.flatMap(Decimal.init(amount:))

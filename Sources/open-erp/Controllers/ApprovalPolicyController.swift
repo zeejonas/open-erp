@@ -29,7 +29,7 @@ struct ApprovalPolicyController: RouteCollection {
         policies.post(use: self.create)
             .openAPI(
                 summary: "Create approval policy",
-                description: "Requires approval_policy:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A policy on a required permission always waits for a second person. Returns 409 when no second person holds the permission. Only a policy on a required permission may have no stages, or set currency with minAmount (inclusive), maxAmount (exclusive) or both. Amounts are decimal strings with at most 15 digits before and 4 after the point.",
+                description: "Requires approval_policy:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A policy on a required permission always waits for a second person. Returns 409 when no second person holds the permission. Only a policy on a required permission may have no stages, or set currency with minAmount (inclusive), maxAmount (exclusive) or both. Amounts are decimal strings with at most 15 digits before and 4 after the point. Only a policy on purchase_order:issue may set containsTwoWay, which matches orders by whether they have a two-way line.",
                 headers: .type(OrganizationHeaders.self),
                 body: .type(ApprovalPolicyDefinition.self),
                 response: .type(GetApprovalPolicyDTO.self),
@@ -50,7 +50,7 @@ struct ApprovalPolicyController: RouteCollection {
             policy.patch(use: self.update)
                 .openAPI(
                     summary: "Update approval policy",
-                    description: "Requires approval_policy:update. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A policy on a required permission always waits for a second person. Returns 409 when no second person holds the permission. Only a policy on a required permission may have no stages, or set currency with minAmount (inclusive), maxAmount (exclusive) or both. Amounts are decimal strings with at most 15 digits before and 4 after the point.",
+                    description: "Requires approval_policy:update. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A policy on a required permission always waits for a second person. Returns 409 when no second person holds the permission. Only a policy on a required permission may have no stages, or set currency with minAmount (inclusive), maxAmount (exclusive) or both. Amounts are decimal strings with at most 15 digits before and 4 after the point. Only a policy on purchase_order:issue may set containsTwoWay, which matches orders by whether they have a two-way line.",
                     headers: .type(OrganizationHeaders.self),
                     body: .type(ApprovalPolicyDefinition.self),
                     response: .type(GetApprovalPolicyDTO.self),

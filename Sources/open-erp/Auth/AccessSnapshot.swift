@@ -9,6 +9,9 @@ struct AccessSnapshot {
     /// Owner of each service account. Service accounts hold permissions like members but never count as administrators.
     var ownersByServiceAccount: [UUID: UUID] = [:]
 
+    /// Users that are not people.
+    var servicePrincipals: Set<UUID> = []
+
     static func load(organizationID: UUID, on db: any Database) async throws -> Self {
         let members = try await OrganizationUser.query(on: db, organizationID: organizationID).all()
         let groups = try await AccessGroup.query(on: db, organizationID: organizationID).all()
@@ -41,6 +44,9 @@ struct AccessSnapshot {
         for account in try await ServiceAccount.query(on: db, organizationID: organizationID).all() {
             snapshot.ownersByServiceAccount[try account.requireID()] = account.$owner.id
         }
+        let services = try await User.query(on: db)
+            .filter(\.$id ~~ Array(usersByMembership.values)).filter(\.$kind == .service).all()
+        snapshot.servicePrincipals = try Set(services.map { try $0.requireID() })
         let grants = try await RolePermission.query(on: db).filter(\.$role.$id ~~ roleIDs).all()
         for grant in grants {
             if let permission = grant.granted, permission.level.rawValue == levels[grant.$role.id] {
@@ -81,6 +87,16 @@ struct AccessSnapshot {
 
     func holders(of permission: Permission) -> Set<UUID> {
         Set(groupsByMember.keys.filter { permissions(for: $0).contains(permission) })
+    }
+
+    func holders(of permission: Permission, at companyID: UUID) -> Set<UUID> {
+        Set(groupsByMember.keys.filter { permissions(for: $0, at: companyID).contains(permission) })
+    }
+
+    /// Only people request and approve a purchase order issue.
+    func eligibleMembers(for permission: Permission) -> [UUID: Set<UUID>] {
+        guard permission == .purchaseOrderIssue else { return groupsByMember }
+        return groupsByMember.filter { !servicePrincipals.contains($0.key) }
     }
 
     var administrators: Set<UUID> {

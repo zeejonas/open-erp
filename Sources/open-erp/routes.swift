@@ -27,6 +27,8 @@ func routes(_ app: Application) throws {
     try app.register(collection: OrganizationController())
     try app.register(collection: CompanyController())
     try app.register(collection: VendorController())
+    try app.register(collection: PurchaseOrderController())
+    try app.register(collection: ProcurementDutyRuleController())
     try app.register(collection: GLAccountController())
     try app.register(collection: FiscalPeriodController())
     try app.register(collection: GLEntryController())

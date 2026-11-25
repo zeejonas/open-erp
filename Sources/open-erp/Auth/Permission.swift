@@ -71,12 +71,19 @@ enum Permission: String, Codable, CaseIterable, Sendable {
     case glEntryRead = "gl_entry:read"
     case glEntryPost = "gl_entry:post"
     case glEntryReverse = "gl_entry:reverse"
+    case purchaseOrderCreate = "purchase_order:create"
+    case purchaseOrderRead = "purchase_order:read"
+    case purchaseOrderIssue = "purchase_order:issue"
+    case procurementDutyRuleRead = "procurement_duty_rule:read"
+    case procurementDutyRuleUpdate = "procurement_duty_rule:update"
     case companyAccessRead = "company_access:read"
 
     var level: RoleLevel {
         switch self {
         case .companyAccessRead, .fiscalPeriodCreate, .fiscalPeriodRead, .fiscalPeriodClose, .fiscalPeriodReopen,
-             .glEntryCreate, .glEntryRead, .glEntryPost, .glEntryReverse: .company
+             .glEntryCreate, .glEntryRead, .glEntryPost, .glEntryReverse,
+             .purchaseOrderCreate, .purchaseOrderRead, .purchaseOrderIssue,
+             .procurementDutyRuleRead, .procurementDutyRuleUpdate: .company
         default: .organization
         }
     }
