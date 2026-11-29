@@ -1,5 +1,6 @@
 @testable import open_erp
 import Fluent
+import SQLKit
 import Testing
 import VaporTesting
 
@@ -21,22 +22,43 @@ struct OpenERPTests {
             let token = try await signAccessToken(on: app, subject: "ada")
 
             app.storage[TrustedProxyCount.self] = 1
+            for invalid in [
+                #"{"code":"COMPA","name":"Company A"}"#,
+                #"{"code":"COMPA","name":"Company A","baseCurrency":"usd"}"#,
+                #"{"code":"COMPA","name":"Company A","baseCurrency":"ZZZ"}"#,
+            ] {
+                try await app.testing().test(.POST, "companies", beforeRequest: { req in
+                    authorize(&req, token: token, organizationID: orgID)
+                    req.headers.contentType = .json
+                    req.body = .init(string: invalid)
+                }, afterResponse: { res in
+                    try expectBadRequest(res, naming: "baseCurrency")
+                })
+            }
+            #expect(try await Company.query(on: app.db).count() == 0)
             var createdCompanyID: UUID?
             try await app.testing().test(.POST, "companies", beforeRequest: { req in
                 authorize(&req, token: token, organizationID: orgID)
                 req.headers.replaceOrAdd(name: "X-Forwarded-For", value: "198.51.100.9, 203.0.113.7")
                 req.headers.replaceOrAdd(name: "X-Request-Id", value: "create-company")
-                try req.content.encode(CreateCompanyDTO(code: "COMPA", name: "Company A"))
+                try req.content.encode(CreateCompanyDTO(code: "COMPA", name: "Company A", baseCurrency: "EUR"))
             }, afterResponse: { res async throws in
                 #expect(res.status == .ok)
                 let dto = try res.content.decode(GetCompanyDTO.self)
                 #expect(dto.code == "COMPA")
+                #expect(dto.baseCurrency == "EUR")
                 #expect(dto.organizationId == orgID)
                 #expect(dto.createdById == userID)
                 createdCompanyID = dto.id
             })
 
             let companyID = try #require(createdCompanyID)
+            await #expect(throws: (any Error).self) {
+                try await app.db.requireSQL().raw("""
+                    UPDATE companies SET base_currency = 'USD' WHERE id = \(bind: companyID)
+                    """).run()
+            }
+            #expect(try await Company.find(companyID, on: app.db)?.baseCurrency == "EUR")
             let event = try #require(try await AuditEvent.query(on: app.db).filter(\.$recordID == companyID).first())
             #expect(event.actorType == .user)
             #expect(event.actorID == userID)
@@ -87,7 +109,7 @@ struct OpenERPTests {
 
             let company = Company(
                 code: "COMPA",
-                name: "Company A",
+                name: "Company A", baseCurrency: "USD",
                 organizationID: orgAID,
                 createdBy: nil,
                 updatedBy: nil,

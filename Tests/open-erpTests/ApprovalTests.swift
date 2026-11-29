@@ -32,23 +32,41 @@ extension OpenERPTests {
             let entries = try response.content.decode([ApprovalCatalogEntry].self)
             #expect(response.headers[.cacheControl] == ["no-store"])
             let permissions = Set(entries.map(\.permission))
-            #expect(permissions == Set(Permission.allCases.filter(ApprovalCatalog.isGateable).map(\.rawValue)))
-            #expect(!permissions.contains { $0.hasSuffix(":read") || $0 == Permission.approvalOverrideCreate.rawValue })
-            #expect(!permissions.contains(Permission.webhookSubscriptionDisable.rawValue))
+            #expect(permissions == [
+                "organization:update", "organization:delete",
+                "company:create", "company:update", "company:delete",
+                "organization_user:delete", "organization_invitation:create", "organization_invitation:delete",
+                "role:create", "role:update", "role:delete",
+                "group:create", "group:update", "group:delete",
+                "group_member:create", "group_member:delete",
+                "group_role:create", "group_role:delete",
+                "group_company:create", "group_company:delete",
+                "approval_policy:create", "approval_policy:update", "approval_policy:delete",
+                "webhook_subscription:create", "webhook_subscription:update", "webhook_subscription:delete",
+                "service_account:create", "service_account:update", "service_account:delete",
+                "vendor:create", "vendor:update", "vendor_bank_account:create", "vendor_bank_account:update",
+                "gl_account:create", "gl_account:update", "fiscal_period:create",
+                "fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse",
+                "purchase_order:issue", "procurement_duty_rule:update",
+            ])
+            let required: Set<String> = ["fiscal_period:close", "fiscal_period:reopen", "gl_entry:post", "gl_entry:reverse", "purchase_order:issue"]
+            #expect(Set(entries.filter { $0.mode == .required }.map(\.permission)) == required)
+            #expect(Set(entries.filter { $0.mode == .optional }.map(\.permission)) == permissions.subtracting(required))
+            #expect(entries.first { $0.permission == "gl_account:update" }?.fields == ["code", "name", "active"])
             #expect(entries.first { $0.permission == Permission.webhookSubscriptionUpdate.rawValue }?.fields == ["name", "url", "eventTypes", "companyIds", "enabled", "rotateSecret"])
             #expect(entries.first { $0.permission == "organization:update" }?.fields == ["code", "name"])
             #expect(entries.first { $0.permission == "company:update" }?.fields == ["code", "name"])
             #expect(entries.first { $0.permission == "role:update" }?.fields == ["name", "permissions"])
             #expect(entries.first { $0.permission == "group:update" }?.fields == ["name"])
-            #expect(entries.first { $0.permission == "approval_policy:update" }?.fields == ["name", "fields", "companyId", "stages"])
+            #expect(entries.first { $0.permission == "approval_policy:update" }?.fields == ["name", "fields", "companyId", "currency", "minAmount", "maxAmount", "containsTwoWay", "stages"])
             let scoped = Set(entries.filter(\.companyScope).map(\.permission))
-            #expect(scoped == [
+            #expect(scoped == Set([
                 "company:update", "company:delete",
                 "group:update", "group:delete",
                 "group_member:create", "group_member:delete",
                 "group_role:create", "group_role:delete",
-                "group_company:create", "group_company:delete",
-            ])
+                "group_company:create", "group_company:delete", "fiscal_period:create", "procurement_duty_rule:update",
+            ]).union(required))
         }
     }
 
@@ -456,7 +474,7 @@ extension OpenERPTests {
             let loosenedRequest = try heldRequest(loosened)
             #expect(loosenedRequest.tracks.count == 1)
             #expect(loosenedRequest.tracks[0].version == 1)
-            #expect(loosenedRequest.tracks[0].definition.stages.count == 2)
+            #expect(loosenedRequest.tracks[0].definition?.stages.count == 2)
             let still = try await api(
                 app, .GET, "approval-policies/\(governingID)",
                 token: tenant.admin.token, organizationID: orgID
@@ -713,7 +731,7 @@ extension OpenERPTests {
             try requireStatus(evidence, .ok)
             let recorded = try evidence.content.decode(GetApprovalRequestDTO.self)
             #expect(recorded.tracks[0].version == 1)
-            #expect(recorded.tracks[0].definition.name == "Renames")
+            #expect(recorded.tracks[0].definition?.name == "Renames")
             #expect(recorded.decisions.map(\.kind) == ["approve"])
             let closed = try await api(
                 app, .POST, "approval-requests/\(request.id)/approve",
@@ -754,11 +772,16 @@ extension OpenERPTests {
             let heldCreate = try await api(
                 app, .POST, "companies",
                 token: clerk.token, organizationID: orgID,
-                json: try json(CreateCompanyDTO(code: "TAKEN", name: "Taken Co"))
+                json: try json(CreateCompanyDTO(code: "TAKEN", name: "Taken Co", baseCurrency: "EUR"))
             )
             try requireStatus(heldCreate, .accepted)
             let createRequest = try heldRequest(heldCreate)
-            let rival = Company(code: "TAKEN", name: "Already", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil)
+            guard case .companyCreate(let creation) = createRequest.change else {
+                Issue.record("Expected company creation snapshot")
+                return
+            }
+            #expect(creation.baseCurrency == "EUR")
+            let rival = Company(code: "TAKEN", name: "Already", baseCurrency: "USD", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil)
             try await rival.save(on: app.db)
             let failedCreate = try await approve(app, tenant: tenant, requestID: createRequest.id, member: approvers.members[0])
             #expect(failedCreate.status == "failed")
@@ -770,7 +793,7 @@ extension OpenERPTests {
             )
             try requireStatus(racePolicy, .ok)
             let raceCompany = Company(
-                code: "RACE", name: "Race start", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
+                code: "RACE", name: "Race start", baseCurrency: "USD", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
             )
             try await raceCompany.save(on: app.db)
             let raceID = try raceCompany.requireID()
@@ -791,7 +814,7 @@ extension OpenERPTests {
             )
             try requireStatus(lostPolicy, .ok)
             let lostCompany = Company(
-                code: "LOST", name: "Still", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
+                code: "LOST", name: "Still", baseCurrency: "USD", organizationID: orgID, createdBy: nil, updatedBy: nil, deletedBy: nil
             )
             try await lostCompany.save(on: app.db)
             let lostID = try lostCompany.requireID()
@@ -1129,7 +1152,7 @@ extension OpenERPTests {
                 json: try json(CreateInvitationDTO(email: "dee@acme.com", firstName: "Dee", lastName: "Acme", groupId: adminsID))
             )
             try requireStatus(intoAdmins, .accepted)
-            #expect(try heldRequest(intoAdmins).tracks.map(\.definition.name) == ["Admin joins"])
+            #expect(try heldRequest(intoAdmins).tracks.map(\.definition?.name) == ["Admin joins"])
 
             let created = try await postPolicy(
                 app, tenant: tenant,
@@ -1315,7 +1338,7 @@ private func makeCompany(_ app: Application, tenant: Tenant, code: String, name:
     let response = try await api(
         app, .POST, "companies",
         token: tenant.admin.token, organizationID: tenant.organizationID,
-        json: try json(CreateCompanyDTO(code: code, name: name))
+        json: try json(CreateCompanyDTO(code: code, name: name, baseCurrency: "USD"))
     )
     try requireStatus(response, .ok)
     return try response.content.decode(GetCompanyDTO.self)
@@ -1503,7 +1526,7 @@ extension OpenERPTests {
                 try requireStatus(result, .conflict)
                 #expect(try failureReason(result).contains("last administrator"))
             }
-            let narrowed = Permission.allCases.filter { $0 != .companyRead }.map(\.rawValue)
+            let narrowed = Permission.organizationLevel.filter { $0 != .companyRead }.map(\.rawValue)
             let update = try await api(app, .PATCH, "roles/\(roleID)", token: admin.token, organizationID: orgID,
                 json: try json(PatchRoleDTO(permissions: narrowed)))
             try requireStatus(update, .conflict)
@@ -1610,6 +1633,101 @@ extension OpenERPTests {
                 .create(on: app.db)
             try requireStatus(try await api(app, .DELETE, "groups/\(security.groupID)/members/\(approver.id)",
                 token: tenant.admin.token, organizationID: orgID), .noContent)
+        }
+    }
+}
+
+extension OpenERPTests {
+    @Test("A person and their service accounts count as one requester")
+    func serviceAccountOwnerSeparation() async throws {
+        try await withApp { app in
+            let tenant = try await makeTenant(app, code: "LINK", subject: "link-admin")
+            let orgID = tenant.organizationID
+            let approvers = try await makePool(app, organizationID: orgID, name: "Approvers", prefix: "link", count: 2)
+            let (successor, independent) = (approvers.members[0], approvers.members[1])
+            let owner = try await signedMember(app, organizationID: orgID, email: "owner@example.com", subject: "link-owner",
+                permissions: [.companyUpdate, .approvalOverrideCreate])
+            let bot = try await createServiceAccount(on: app.db, organizationID: orgID, subject: "link-bot", ownerID: owner.id,
+                permissions: [.companyUpdate]).requireID()
+            let sibling = try await createServiceAccount(on: app.db, organizationID: orgID, subject: "link-sibling", ownerID: owner.id,
+                name: "Sibling").requireID()
+            for userID in [owner.id, sibling] {
+                try await addToGroup(app, groupID: approvers.groupID, userID: userID, organizationID: orgID)
+            }
+            let botToken = try await signAccessToken(on: app, subject: "link-bot")
+            let siblingToken = try await signAccessToken(on: app, subject: "link-sibling")
+            let company = try #require(try await makeCompany(app, tenant: tenant, code: "LINK", name: "Original").id)
+            try requireStatus(try await postPolicy(app, tenant: tenant,
+                policy(name: "Renames", permission: .companyUpdate, stages: [(approvers.groupID, 1)])), .ok)
+
+            func expectExcluded(_ requestID: UUID, tokens: [String]) async throws {
+                for token in tokens {
+                    for (action, body) in [("approve", nil), ("reject", try json(ApprovalCommentDTO(comment: "no")))] as [(String, Data?)] {
+                        try requireStatus(try await api(app, .POST, "approval-requests/\(requestID)/\(action)",
+                            token: token, organizationID: orgID, json: body), .forbidden)
+                    }
+                    let awaiting = try await api(app, .GET, "approval-requests/awaiting-me", token: token, organizationID: orgID)
+                    #expect(try awaiting.content.decode(Page<GetApprovalRequestDTO>.self).items.isEmpty)
+                }
+            }
+            func override(_ requestID: UUID) async throws -> TestingHTTPResponse {
+                try await api(app, .POST, "approval-requests/\(requestID)/override", token: owner.token, organizationID: orgID,
+                    json: try json(ApprovalOverrideDTO(reason: "mine")))
+            }
+
+            let byAccount = try await rename(app, tenant: tenant, companyID: company, name: "By account", token: botToken)
+            #expect(try await ApprovalRequest.find(byAccount.id, on: app.db)?.$requesterOwner.id == owner.id)
+            try await expectExcluded(byAccount.id, tokens: [botToken, owner.token, siblingToken])
+            try requireStatus(try await override(byAccount.id), .forbidden)
+
+            // Reassigning the account links the new owner and keeps the former owner linked.
+            try requireStatus(try await api(app, .PATCH, "service-accounts/\(bot)", token: tenant.admin.token, organizationID: orgID,
+                json: try json(PatchServiceAccountDTO(ownerId: successor.id))), .ok)
+            try await expectExcluded(byAccount.id, tokens: [owner.token, siblingToken, successor.token])
+            try requireStatus(try await override(byAccount.id), .forbidden)
+            #expect(try await ApprovalDecision.query(on: app.db).count() == 0)
+            #expect(try await Company.find(company, on: app.db)?.name == "Original")
+            try requireStatus(try await api(app, .POST, "approval-requests/\(byAccount.id)/approve",
+                token: independent.token, organizationID: orgID), .ok)
+            #expect(try await Company.find(company, on: app.db)?.name == "By account")
+
+            let byPerson = try await rename(app, tenant: tenant, companyID: company, name: "By person", token: owner.token)
+            #expect(try await ApprovalRequest.find(byPerson.id, on: app.db)?.$requesterOwner.id == nil)
+            try await expectExcluded(byPerson.id, tokens: [owner.token, siblingToken])
+            try requireStatus(try await api(app, .POST, "approval-requests/\(byPerson.id)/approve",
+                token: successor.token, organizationID: orgID), .ok)
+            #expect(try await Company.find(company, on: app.db)?.name == "By person")
+        }
+    }
+
+    @Test("A requester's service account cannot make a policy satisfiable")
+    func serviceAccountPolicySatisfiability() async throws {
+        try await withApp { app in
+            let tenant = try await makeTenant(app, code: "LSAT", subject: "lsat-admin")
+            let orgID = tenant.organizationID
+            let alice = try await signedMember(app, organizationID: orgID, email: "alice@example.com", subject: "alice",
+                permissions: [.companyUpdate])
+            let account = try await createServiceAccount(on: app.db, organizationID: orgID, subject: "lsat-bot", ownerID: alice.id).requireID()
+            let mixed = try await makePool(app, organizationID: orgID, name: "Mixed", prefix: "lsat", count: 0)
+            let accountOnly = try await makePool(app, organizationID: orgID, name: "Account only", prefix: "lsat", count: 0)
+            for (groupID, userID) in [(mixed.groupID, alice.id), (mixed.groupID, account), (accountOnly.groupID, account)] {
+                try await addToGroup(app, groupID: groupID, userID: userID, organizationID: orgID)
+            }
+            for groupID in [mixed.groupID, accountOnly.groupID] {
+                let response = try await postPolicy(app, tenant: tenant,
+                    policy(name: "Renames", permission: .companyUpdate, stages: [(groupID, 1)]))
+                try requireStatus(response, .badRequest)
+                #expect(try failureReason(response).contains("Stage 1"))
+            }
+            #expect(try await ApprovalPolicy.query(on: app.db).count() == 0)
+
+            let independent = try await signedMember(app, organizationID: orgID, email: "independent@example.com",
+                subject: "lsat-independent", permissions: [])
+            try await addToGroup(app, groupID: mixed.groupID, userID: independent.id, organizationID: orgID)
+            try requireStatus(try await postPolicy(app, tenant: tenant,
+                policy(name: "Renames", permission: .companyUpdate, stages: [(mixed.groupID, 1)])), .ok)
+            try requireStatus(try await api(app, .DELETE, "groups/\(mixed.groupID)/members/\(independent.id)",
+                token: tenant.admin.token, organizationID: orgID), .conflict)
         }
     }
 }

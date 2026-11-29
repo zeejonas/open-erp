@@ -29,7 +29,7 @@ struct ServiceAccountController: RouteCollection {
             .openAPI(summary: "Get service account", description: "Requires service_account:read.", headers: .type(OrganizationHeaders.self), response: .type(ServiceAccountDTO.self), auth: .bearer())
             .problemResponses(.badRequest, .notFound)
         scoped.patch(":accountID", use: patch)
-            .openAPI(summary: "Update service account", description: "Requires service_account:update. Changing subject binds a different identity provider client; enabled true re-enables a disabled account. An empty description clears it. May return 202 awaiting approval.", headers: .type(OrganizationHeaders.self), body: .type(PatchServiceAccountDTO.self), response: .type(ServiceAccountDTO.self), auth: .bearer())
+            .openAPI(summary: "Update service account", description: "Requires service_account:update. Changing subject binds a different identity provider client; enabled true re-enables a disabled account. An empty description clears it. May return 202 awaiting approval. Changing subject, ownerId or enabled always waits for a second person when the account belongs to a group that holds a company-level role or that a policy on a required permission names. Returns 409 when no second person holds the permission.", headers: .type(OrganizationHeaders.self), body: .type(PatchServiceAccountDTO.self), response: .type(ServiceAccountDTO.self), auth: .bearer())
             .problemResponses(.badRequest, .notFound, .conflict, .payloadTooLarge, .unsupportedMediaType)
             .response(statusCode: 202, body: .type(GetApprovalRequestDTO.self), description: "Waiting for approval")
         scoped.delete(":accountID", use: delete)

@@ -13,7 +13,7 @@ import Testing
     let original = AccessSnapshot(
         groupsByMember: [admin: [adminGroup, viewerGroup], viewer: [viewerGroup], unassigned: []],
         rolesByGroup: [adminGroup: [adminRole], viewerGroup: [viewerRole]],
-        permissionsByRole: [adminRole: Set(Permission.allCases), viewerRole: [.companyRead]]
+        permissionsByRole: [adminRole: Set(Permission.organizationLevel), viewerRole: [.companyRead]]
     )
 
     #expect(original.administrators == [admin])

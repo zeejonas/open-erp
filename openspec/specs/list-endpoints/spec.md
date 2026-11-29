@@ -72,6 +72,9 @@ Unless an endpoint declares a sort parameter and the request supplies it, every 
 | `GET /approval-policies` | policy `updatedAt` |
 | `GET /approval-policies/:id/versions` | version `createdAt` |
 | `GET /approval-requests` | request `updatedAt` |
+| `GET /gl-accounts` | account `updatedAt` |
+| `GET /companies/:companyID/fiscal-periods` | period `updatedAt` |
+| `GET /companies/:companyID/gl-entries` | entry `updatedAt` |
 
 #### Scenario: Recently edited first
 - **WHEN** company "B" was created after company "A", "A" is then renamed, and a member calls `GET /companies`

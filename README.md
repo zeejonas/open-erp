@@ -165,6 +165,7 @@ startup, so rotate them with a rolling restart.
 | Database storage | Encrypted by the storage layer with a KMS key. Required in production; see below. |
 | Snapshots, automated backups, read replicas | Inherit the source instance's encryption. |
 | Webhook signing secrets | Also encrypted by the application with AES-GCM under `WEBHOOK_KEY_ENCRYPTION_KEY`. |
+| Vendor tax identifiers and bank accounts | Excluded from audit values. Otherwise rely on storage encryption and read permissions. |
 | Logs | The redacting log handler keeps tokens and credentials out. The log store's own encryption is a deployment control. |
 
 Production database storage must be encrypted at rest with a KMS key. PostgreSQL can't
@@ -187,7 +188,8 @@ The local Compose database has neither TLS nor encryption at rest. Never put rea
 ## API documentation
 
 With the server running, open [Swagger UI](http://localhost:8080/docs).
-The generated OpenAPI specification is available at `/openapi.json`.
+The generated OpenAPI specification documents 118 operations at `/openapi.json`.
+Company creation requires an immutable ISO 4217 `baseCurrency`.
 Both documentation endpoints are public and contain API metadata only.
 Swagger UI loads its pinned JavaScript and CSS from unpkg, so the browser needs internet access.
 
@@ -195,6 +197,8 @@ Use **Authorize** to enter an OIDC access token, then supply `X-Organization-ID`
 on organization endpoints. Requests use the same authentication, membership, permission,
 and approval checks as any other API client. “Try it out” executes real API requests.
 Approval-controlled writes may return `202` with an approval request instead of applying immediately.
+Changes that give someone company-level permissions always wait for a second person, so an
+organization needs two people who hold the permission for each such change.
 
 To export the same contract locally without starting a server, configuring OIDC,
 or running Postgres:
@@ -259,6 +263,7 @@ accept those cookies, or require clients to access its database. Use HTTPS in de
 | `/platform/organizations` and its subroutes | Yes | No | Platform administrator |
 | `POST /invitations/accept` | Yes | No | Valid invitation and verified matching email; user binding may be created here |
 | `POST /auth/logout` | Yes | Forbidden | Standard JWT validation; user binding and membership unnecessary |
+| `GET /companies/:companyID/access` | Yes | Required | `company_access:read` at that company |
 | `GET /approval-requests/awaiting-me` | Yes | Required | Active membership. Results include only pending requests the caller can approve. |
 | Organization, company, user, membership, role, group and approval routes | Yes | Required | Active membership and the route's stated ERP permission |
 
@@ -405,7 +410,8 @@ working immediately.
 `POST /service-accounts/:id/disable` blocks the account on its next request, even
 with an unexpired token, and never waits for approval. Re-enabling uses `PATCH`
 with `enabled: true`, which approval policies can gate. Registering, updating and
-deleting can also require approval.
+deleting can also require approval. Neither an account nor its owner can approve the
+other's requests.
 
 Service accounts cannot use `/me`, accept invitations, or appear in `GET /users`.
 They never count toward the rule that keeps at least one organization
@@ -416,8 +422,6 @@ be granted. That includes approving requests and managing membership. Your
 organization should:
 
 - Grant each integration the smallest set of permissions it needs.
-- Keep an account's owner out of the approver groups for writes that account
-  submits. Otherwise the owner can approve the integration's changes.
 - Review accounts regularly with `GET /service-accounts`. It shows each account's
   owner, enabled state and `lastUsedAt`, which updates at most once a day. Disable
   or delete accounts that have gone unused or whose owner has left.

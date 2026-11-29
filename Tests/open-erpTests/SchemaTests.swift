@@ -98,7 +98,7 @@ extension OpenERPTests {
             let roleID = try role.requireID()
             let company = Company(
                 code: "EAST",
-                name: "Acme East",
+                name: "Acme East", baseCurrency: "USD",
                 organizationID: orgAID,
                 createdBy: user,
                 updatedBy: nil,
@@ -289,7 +289,7 @@ extension OpenERPTests {
             try await version.save(on: app.db)
             let versionID = try version.requireID()
 
-            let change = ProposedChange.companyCreate(CodeNameSnapshot(code: "EAST", name: "East"))
+            let change = ProposedChange.companyCreate(.init(code: "EAST", name: "East", baseCurrency: "USD"))
             let request = ApprovalRequest(
                 organizationID: organizationID,
                 permission: change.permission.rawValue,
@@ -333,7 +333,7 @@ extension OpenERPTests {
                 try await version.delete(force: true, on: app.db)
             }
 
-            request.change = .companyCreate(CodeNameSnapshot(code: "WEST", name: "West"))
+            request.change = .companyCreate(.init(code: "WEST", name: "West", baseCurrency: "USD"))
             try await expectDatabaseRejection {
                 try await request.update(on: app.db)
             }
@@ -341,6 +341,11 @@ extension OpenERPTests {
             #expect(stored?.change == change)
             request.change = change
             request.$requestedBy.id = UUID()
+            try await expectDatabaseRejection {
+                try await request.update(on: app.db)
+            }
+            request.$requestedBy.id = userID
+            request.$requesterOwner.id = userID
             try await expectDatabaseRejection {
                 try await request.update(on: app.db)
             }
@@ -367,6 +372,19 @@ extension OpenERPTests {
             #expect(advancing.$policyVersion.id == versionID)
             advancing.status = ApprovalTrackStatus.approved.rawValue
             try await advancing.update(on: app.db)
+
+            let secondPerson = ApprovalRequestTrack(
+                organizationID: organizationID,
+                requestID: requestID,
+                policyVersionID: nil,
+                currentStage: 1,
+                status: ApprovalTrackStatus.pending.rawValue
+            )
+            try await secondPerson.save(on: app.db)
+            secondPerson.$policyVersion.id = versionID
+            try await expectDatabaseRejection {
+                try await secondPerson.update(on: app.db)
+            }
 
             let reloaded = try #require(try await ApprovalRequest.find(requestID, on: app.db))
             reloaded.status = ApprovalRequestStatus.applied.rawValue

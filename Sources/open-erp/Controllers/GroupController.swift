@@ -62,7 +62,7 @@ struct GroupController: RouteCollection {
                 members.post(use: self.addMember)
                     .openAPI(
                         summary: "Add group member",
-                        description: "Requires group_member:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                        description: "Requires group_member:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A change to a group that holds a company-level role, or that a policy on a required permission names, always waits for a second person. Returns 409 when no second person holds the permission.",
                         headers: .type(OrganizationHeaders.self),
                         body: .type(AddGroupMemberDTO.self),
                         response: .type(GetGroupMemberDTO.self),
@@ -84,7 +84,7 @@ struct GroupController: RouteCollection {
                     member.delete(use: self.removeMember)
                         .openAPI(
                             summary: "Remove group member",
-                            description: "Requires group_member:delete. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                            description: "Requires group_member:delete. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A change to a group that holds a company-level role, or that a policy on a required permission names, always waits for a second person. Returns 409 when no second person holds the permission.",
                             headers: .type(OrganizationHeaders.self),
                             responseDescription: "Deleted",
                             statusCode: 204,
@@ -98,7 +98,7 @@ struct GroupController: RouteCollection {
                 roles.post(use: self.addRole)
                     .openAPI(
                         summary: "Add group role",
-                        description: "Requires group_role:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                        description: "Requires group_role:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. Attaching a company-level role always waits for a second person, as does a change to a group that holds one or that a policy on a required permission names. Returns 409 when no second person holds the permission.",
                         headers: .type(OrganizationHeaders.self),
                         body: .type(AddGroupRoleDTO.self),
                         response: .type(GetGroupRoleDTO.self),
@@ -110,7 +110,7 @@ struct GroupController: RouteCollection {
                     role.delete(use: self.removeRole)
                         .openAPI(
                             summary: "Remove group role",
-                            description: "Requires group_role:delete. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                            description: "Requires group_role:delete. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A change to a group that holds a company-level role, or that a policy on a required permission names, always waits for a second person. Returns 409 when no second person holds the permission.",
                             headers: .type(OrganizationHeaders.self),
                             responseDescription: "Deleted",
                             statusCode: 204,
@@ -124,7 +124,7 @@ struct GroupController: RouteCollection {
                 companies.post(use: self.addCompany)
                     .openAPI(
                         summary: "Add group company",
-                        description: "Requires group_company:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                        description: "Requires group_company:create. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A change to a group that holds a company-level role, or that a policy on a required permission names, always waits for a second person. Returns 409 when no second person holds the permission.",
                         headers: .type(OrganizationHeaders.self),
                         body: .type(AddGroupCompanyDTO.self),
                         response: .type(GetGroupCompanyDTO.self),
@@ -136,7 +136,7 @@ struct GroupController: RouteCollection {
                     company.delete(use: self.removeCompany)
                         .openAPI(
                             summary: "Remove group company",
-                            description: "Requires group_company:delete. Returns 202 with an approval request when approval is required; otherwise applies the change immediately.",
+                            description: "Requires group_company:delete. Returns 202 with an approval request when approval is required; otherwise applies the change immediately. A change to a group that holds a company-level role, or that a policy on a required permission names, always waits for a second person. Returns 409 when no second person holds the permission.",
                             headers: .type(OrganizationHeaders.self),
                             responseDescription: "Deleted",
                             statusCode: 204,

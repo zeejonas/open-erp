@@ -6,6 +6,10 @@ struct GetApprovalPolicyDTO: Content {
     var permission: String
     var fields: [String]
     var companyId: UUID?
+    var currency: String?
+    var minAmount: String?
+    var maxAmount: String?
+    var containsTwoWay: Bool?
     var currentVersion: Int
     var stages: [ApprovalStageDTO]
     var createdById: UUID?
@@ -27,9 +31,10 @@ struct GetApprovalPolicyVersionDTO: Content {
 
 struct GetApprovalTrackDTO: Content {
     var id: UUID?
-    var policyVersionId: UUID
-    var version: Int
-    var definition: ApprovalPolicyDefinition
+    /// These are absent on the second-person track of a controlled change.
+    var policyVersionId: UUID?
+    var version: Int?
+    var definition: ApprovalPolicyDefinition?
     var currentStage: Int
     var status: String
 }

@@ -113,7 +113,7 @@ struct ProblemTests {
                 return .ok
             }
             try await app.testing().test(.POST, "validate", beforeRequest: { req in
-                try req.content.encode(CreateCompanyDTO(code: "", name: "submitted-secret"))
+                try req.content.encode(CreateCompanyDTO(code: "", name: "submitted-secret", baseCurrency: "USD"))
             }, afterResponse: { res async throws in
                 try expectBadRequest(res, naming: "code")
                 #expect(!res.body.string.contains("submitted-secret"))

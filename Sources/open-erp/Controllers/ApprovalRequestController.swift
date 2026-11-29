@@ -38,7 +38,7 @@ struct ApprovalRequestController: RouteCollection {
             approval.post("approve", use: self.approve)
                 .openAPI(
                     summary: "Approve approval request",
-                    description: "Requires current approver eligibility; requesters cannot approve their own requests.",
+                    description: "Requires current approver eligibility; requesters cannot approve their own requests. A person and their service accounts count as one requester. A track with no policyVersionId is a second-person track, which any other person holding the request's permission can approve.",
                     headers: .type(OrganizationHeaders.self),
                     response: .type(GetApprovalRequestDTO.self),
                     auth: .bearer()
@@ -66,7 +66,7 @@ struct ApprovalRequestController: RouteCollection {
             approval.post("override", use: self.override)
                 .openAPI(
                     summary: "Override approval request",
-                    description: "Requires approval_override:create and a nonempty reason; requesters cannot override their own requests.",
+                    description: "Requires approval_override:create and a nonempty reason; requesters cannot override their own requests. A person and their service accounts count as one requester. Returns 409 for a request with a second-person track or on a required permission.",
                     headers: .type(OrganizationHeaders.self),
                     body: .type(ApprovalOverrideDTO.self),
                     response: .type(GetApprovalRequestDTO.self),

@@ -156,6 +156,15 @@ struct PermissionListFilters: ListFilters {
     }
 }
 
+struct CompanyAccessListFilters: ListFilters {
+    static let keys: Set<String> = ["permission"]
+    var permission: String?
+
+    static func validations(_ validations: inout Validations) {
+        validations.add("permission", as: String.self, is: .in(Permission.companyLevel.map(\.rawValue)), required: false)
+    }
+}
+
 struct RoleListFilters: ListFilters {
     static let keys: Set<String> = ["name", "level"]
     var name: String?

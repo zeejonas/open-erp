@@ -603,7 +603,7 @@ private func saveCompany(
 ) async throws -> Company {
     let company = Company(
         code: code,
-        name: name,
+        name: name, baseCurrency: "USD",
         organizationID: organizationID,
         createdBy: nil,
         updatedBy: nil,

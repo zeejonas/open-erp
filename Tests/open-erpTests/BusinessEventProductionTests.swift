@@ -43,7 +43,7 @@ extension OpenERPTests {
                 update = .organizationUpdate(id: id, before: prior, after: after)
                 delete = .organizationDelete(id: id, before: after)
             case .company:
-                try await apply(.companyCreate(prior))
+                try await apply(.companyCreate(.init(code: prior.code, name: prior.name, baseCurrency: "USD")))
                 id = try #require(try await Company.query(on: app.db).first()).requireID()
                 noop = .companyUpdate(id: id, before: prior, after: prior)
                 update = .companyUpdate(id: id, before: prior, after: after)

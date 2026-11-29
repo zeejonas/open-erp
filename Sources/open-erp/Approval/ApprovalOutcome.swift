@@ -40,6 +40,8 @@ struct NewDecision: Sendable {
     var operatorName: String?
     var qualifyingGroupIDs: [UUID]
     var comment: String?
+    /// The duty rules that allowed a purchase order approval.
+    var dutyRuleVersion: Int?
 
     func insert(for request: ApprovalRequest, on db: any Database) async throws {
         let decision = ApprovalDecision(
@@ -54,6 +56,16 @@ struct NewDecision: Sendable {
             comment: comment
         )
         try await decision.save(on: db)
+        if case .purchaseOrderIssue(let issue) = request.change, let dutyRuleVersion, let decidedByID {
+            let action = DocumentAction(
+                organizationID: request.$organization.id, companyID: issue.companyId, documentID: issue.purchaseOrderId,
+                revisionID: issue.draftId, edit: issue.edit, kind: .approve, actorID: decidedByID
+            )
+            action.approvalRequestID = try request.requireID()
+            action.approvalDecisionID = try decision.requireID()
+            action.dutyRuleVersion = dutyRuleVersion
+            try await action.create(on: db)
+        }
         try await request.emit(.approvalDecisionRecorded, decision: decision, on: db)
         if kind == .override { try await request.emit(.approvalRequestOverridden, decision: decision, on: db) }
     }

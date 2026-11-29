@@ -137,6 +137,9 @@ final class RolePermission: Model, @unchecked Sendable {
     @Timestamp(key: "created_at", on: .create) var createdAt: Date?
     @Timestamp(key: "deleted_at", on: .delete) var deletedAt: Date?
 
+    /// `nil` when the stored permission is no longer in the catalog.
+    var granted: Permission? { Permission(rawValue: permission) }
+
     init() {}
 
     init(organizationID: UUID, roleID: UUID, permission: String, createdByID: UUID? = nil) {

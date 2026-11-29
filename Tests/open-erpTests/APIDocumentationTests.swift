@@ -26,7 +26,7 @@ struct APIDocumentationTests {
                 #expect(paths["/health"] == nil)
                 #expect(paths["/hello"] == nil)
                 #expect(paths["/"] == nil)
-                #expect(paths.values.reduce(0) { $0 + $1.count } == 82)
+                #expect(paths.values.reduce(0) { $0 + $1.count } == 118)
 
                 // Catch forgotten annotations and silent schema-generation failures on any route.
                 for route in app.routes.all where !["/health", "/docs", "/openapi.json"].contains("/" + route.path.map(\.description).joined(separator: "/")) {
@@ -48,7 +48,11 @@ struct APIDocumentationTests {
                         let schema = try #require(content["application/problem+json"]?["schema"] as? [String: Any])
                         #expect(schema["$ref"] as? String == "#/components/schemas/Problem")
                     }
-                    if route.method != .DELETE && path != "/auth/logout" && !path.hasSuffix("/disable") {
+                    let alwaysHeld = path.contains("/bank-accounts") && [.POST, .PATCH].contains(route.method)
+                        || path.hasSuffix("/procurement-duty-rules") && route.method == .PUT
+                    if alwaysHeld {
+                        #expect(responses["202"]?["content"] != nil && responses["200"] == nil)
+                    } else if route.method != .DELETE && path != "/auth/logout" && !path.hasSuffix("/disable") {
                         #expect(responses["200"]?["content"] != nil, "Missing response schema: \(path)")
                     }
                     if let pending = responses["202"] {
@@ -126,12 +130,55 @@ struct APIDocumentationTests {
 
                 let components = try #require(document["components"] as? [String: Any])
                 let schemas = try #require(components["schemas"] as? [String: [String: Any]])
+                #expect((schemas["CreateCompanyDTO"]?["required"] as? [String])?.contains("baseCurrency") == true)
+                for (schema, fields) in [
+                    ("GLEntryDraft", ["postingDate"]), ("GLEntryDTO", ["postingDate"]),
+                    ("GLEntryReversalDraft", ["postingDate"]),
+                    ("FiscalPeriodDraft", ["startDate", "endDate"]), ("FiscalPeriodDTO", ["startDate", "endDate"]),
+                ] {
+                    let fieldsByName = try #require(schemas[schema]?["properties"] as? [String: [String: Any]])
+                    for field in fields {
+                        #expect(fieldsByName[field]?["type"] as? String == "string")
+                        #expect(fieldsByName[field]?["format"] as? String == "date")
+                    }
+                }
+                func fields(_ schema: String) throws -> [String: [String: Any]] {
+                    try #require(schemas[schema]?["properties"] as? [String: [String: Any]])
+                }
+                // Reads of one revision and issue outcomes keep distinct contracts.
+                let orderPath = "/companies/{companyID}/purchase-orders/{orderID}"
+                func schema(_ path: String, _ method: String, _ status: String) -> String? {
+                    let responses = paths[path]?[method]?["responses"] as? [String: [String: Any]]
+                    let content = responses?[status]?["content"] as? [String: [String: Any]]
+                    let schema = content?["application/json"]?["schema"] as? [String: Any]
+                    return (schema?["$ref"] as? String)?.split(separator: "/").last.map(String.init)
+                }
+                for status in ["200", "202"] { #expect(schema("\(orderPath)/issue", "post", status) == "GetApprovalRequestDTO") }
+                for status in ["400", "403", "404", "409"] {
+                    #expect((paths["\(orderPath)/issue"]?["post"]?["responses"] as? [String: Any])?[status] != nil)
+                }
+                for path in ["\(orderPath)/draft", "\(orderPath)/revisions/{revision}"] {
+                    #expect(schema(path, "get", "200") == "PurchaseOrderRevisionDTO")
+                }
+                #expect(schema("/companies/{companyID}/procurement-duty-rules", "put", "202") == "GetApprovalRequestDTO")
+                #expect(schema("/companies/{companyID}/procurement-duty-rules", "get", "200") == "DutyRuleSet")
+                let revision = try fields("PurchaseOrderRevisionDTO")
+                #expect(Set(["lines", "dutyEvidence", "vendorVersionId", "approvalRequestId", "edit", "total"]).isSubset(of: revision.keys))
+                #expect(try fields("PurchaseOrderLineDTO")["total"]?["type"] as? String == "string")
+                #expect(try fields("PurchaseOrderLineDTO").keys.contains("vendorSku"))
+                #expect(try fields("PurchaseOrderLineDraft")["total"] == nil)
+                for schema in ["ApprovalPolicyDefinition", "GetApprovalPolicyDTO"] {
+                    #expect(try fields(schema)["containsTwoWay"]?["type"] as? String == "boolean")
+                }
                 let problem = try #require(schemas["Problem"])
                 let properties = try #require(problem["properties"] as? [String: Any])
                 #expect(Set(properties.keys) == ["type", "title", "status", "detail", "code"])
                 #expect(Set(problem["required"] as? [String] ?? []) == Set(properties.keys))
                 let approval = try #require(schemas["GetApprovalRequestDTO"]?["properties"] as? [String: Any])
                 #expect(Set(approval.keys) == ["id", "permission", "targetId", "status", "failureReason", "requestedBy", "change", "tracks", "decisions", "createdAt", "updatedAt", "invitation"])
+                // Reflection silently drops the properties after an enum that is not CaseIterable.
+                let catalogEntry = try #require(schemas["ApprovalCatalogEntry"]?["properties"] as? [String: Any])
+                #expect(Set(catalogEntry.keys) == ["permission", "mode", "fields", "companyScope"])
 
                 // Every generated local reference must resolve, including nested DTOs and enums.
                 func checkReferences(_ value: Any) throws {

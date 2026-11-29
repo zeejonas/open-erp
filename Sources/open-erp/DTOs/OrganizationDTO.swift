@@ -52,6 +52,7 @@ extension PatchOrganizationDTO: Validatable {
 struct CreateCompanyDTO: Content {
     var code: String
     var name: String
+    var baseCurrency: String
 }
 
 extension CreateCompanyDTO: Validatable {
@@ -65,6 +66,7 @@ struct GetCompanyDTO: Content {
     var id: UUID?
     var code: String
     var name: String
+    var baseCurrency: String
     var organizationId: UUID
     var createdById: UUID?
     var updatedById: UUID?

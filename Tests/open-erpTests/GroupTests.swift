@@ -438,13 +438,15 @@ extension OpenERPTests {
                 authorize(&req, token: adminToken, organizationID: orgAID)
                 try req.content.encode(AddGroupRoleDTO(roleId: try #require(companyRoleID)))
             }, afterResponse: { res async in
-                #expect(res.status == .ok)
+                // Attaching a company-level role needs a second person.
+                #expect(res.status == .conflict)
             })
+            #expect(try await ApprovalRequest.query(on: app.db).count() == 0)
             try await app.testing().test(.GET, "groups/\(group)", beforeRequest: { req in
                 authorize(&req, token: adminToken, organizationID: orgAID)
             }, afterResponse: { res async throws in
                 let body = try res.content.decode(GetGroupDTO.self)
-                #expect(Set(body.roleIds) == [viewerRole, try #require(companyRoleID)])
+                #expect(body.roleIds == [viewerRole])
             })
 
             let foreignRole = Role(organizationID: orgBID, name: "Foreign", level: .organization, createdByID: nil)
@@ -467,7 +469,7 @@ extension OpenERPTests {
             var companyID: UUID?
             try await app.testing().test(.POST, "companies", beforeRequest: { req in
                 authorize(&req, token: adminToken, organizationID: orgAID)
-                try req.content.encode(CreateCompanyDTO(code: "EAST", name: "Acme East"))
+                try req.content.encode(CreateCompanyDTO(code: "EAST", name: "Acme East", baseCurrency: "USD"))
             }, afterResponse: { res async throws in
                 companyID = try res.content.decode(GetCompanyDTO.self).id
             })
@@ -496,7 +498,7 @@ extension OpenERPTests {
 
             let foreignCompany = Company(
                 code: "WEST",
-                name: "Acme West",
+                name: "Acme West", baseCurrency: "USD",
                 organizationID: orgBID,
                 createdBy: nil,
                 updatedBy: nil,
@@ -512,7 +514,7 @@ extension OpenERPTests {
             })
             let deletedCompany = Company(
                 code: "GONE",
-                name: "Gone",
+                name: "Gone", baseCurrency: "USD",
                 organizationID: orgAID,
                 createdBy: admin,
                 updatedBy: nil,

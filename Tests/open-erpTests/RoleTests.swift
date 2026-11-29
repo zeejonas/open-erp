@@ -13,7 +13,16 @@ extension OpenERPTests {
     @Test("Each organization route rejects a member missing its permission")
     func routePermissionSweep() async throws {
         let missingID = "00000000-0000-0000-0000-000000000099"
+        let bank = "vendors/\(missingID)/bank-accounts"
         let routes = [
+            ProtectedRoute(method: .GET, path: "vendors", permission: .vendorRead),
+            ProtectedRoute(method: .POST, path: "vendors", permission: .vendorCreate),
+            ProtectedRoute(method: .GET, path: "vendors/\(missingID)", permission: .vendorRead),
+            ProtectedRoute(method: .PATCH, path: "vendors/\(missingID)", permission: .vendorUpdate),
+            ProtectedRoute(method: .GET, path: bank, permission: .vendorBankRead),
+            ProtectedRoute(method: .GET, path: bank + "/\(missingID)", permission: .vendorBankRead),
+            ProtectedRoute(method: .POST, path: bank, permission: .vendorBankCreate),
+            ProtectedRoute(method: .PATCH, path: bank + "/\(missingID)", permission: .vendorBankUpdate),
             ProtectedRoute(method: .GET, path: "organization", permission: .organizationRead),
             ProtectedRoute(method: .PATCH, path: "organization", permission: .organizationUpdate),
             ProtectedRoute(method: .DELETE, path: "organization", permission: .organizationDelete),

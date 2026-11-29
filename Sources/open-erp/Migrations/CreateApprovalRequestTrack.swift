@@ -8,7 +8,7 @@ struct CreateApprovalRequestTrack: AsyncMigration {
             .field("id", .uuid, .identifier(auto: false), .sql(.default(SQLFunction("gen_random_uuid"))))
             .field("organization_id", .uuid, .required, .references("organizations", "id"))
             .field("request_id", .uuid, .required)
-            .field("policy_version_id", .uuid, .required)
+            .field("policy_version_id", .uuid)
             .field("current_stage", .int, .required)
             .field("status", .string, .required)
             .field("created_at", .datetime)

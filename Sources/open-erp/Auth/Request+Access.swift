@@ -38,6 +38,18 @@ extension Request {
         }
     }
 
+    /// Responds the same for an ungranted, unknown, deleted or other-organization company, so existence is not disclosed.
+    func require(_ permission: Permission, at companyID: UUID) async throws {
+        guard try await companyGrants(organizationID: organizationID, on: db)
+            .held(by: userID(), organizationID: organizationID)
+            .filter(\.$permission == permission.rawValue)
+            .filter(Company.self, \.$id == companyID)
+            .first() != nil
+        else {
+            throw Abort(.forbidden, reason: "Missing permission \(permission.rawValue)")
+        }
+    }
+
     /// Profiles and invitations belong to people; service accounts are managed through `/service-accounts`.
     func requirePerson() throws {
         guard user.kind == .person else {

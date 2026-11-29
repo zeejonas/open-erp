@@ -2,10 +2,10 @@
 
 ## Purpose
 
-Zero-trust organization permissions granted only through groups, and roles copied from templates. Enforcing company-level permissions is out of scope.
+Zero-trust organization permissions granted only through groups, and roles copied from templates.
 ## Requirements
 ### Requirement: Permission catalog
-The system SHALL define permissions in code as `resource:action`, where action is one of `create`, `read`, `update`, `delete`, or the explicitly defined emergency `disable`, and each permission has a level of `organization` or `company`. Every permission in the catalog SHALL be enforced by at least one route. The catalog SHALL contain the following organization-level permissions:
+The system SHALL define permissions in code as `resource:action`, where action is one of `create`, `read`, `update`, `delete`, the explicitly defined emergency `disable`, or a transition verb defined by the capability that owns the document, and each permission has a level of `organization` or `company`. Every permission in the catalog SHALL be enforced by at least one route. The catalog SHALL contain the following organization-level permissions:
 
 - `organization:read`, `organization:update`, `organization:delete`
 - `company:create`, `company:read`, `company:update`, `company:delete`
@@ -22,6 +22,15 @@ The system SHALL define permissions in code as `resource:action`, where action i
 - `audit_event:read`
 - `webhook_subscription:create`, `webhook_subscription:read`, `webhook_subscription:update`, `webhook_subscription:delete`, `webhook_subscription:disable`
 - `webhook_event:read`, `webhook_payload:read`, `webhook_delivery:read`, `webhook_secret:read`
+- `gl_account:create`, `gl_account:read`, `gl_account:update`
+- `vendor:create`, `vendor:read`, `vendor:update`
+- `vendor_bank_account:create`, `vendor_bank_account:read`, `vendor_bank_account:update`
+
+The catalog SHALL contain the following company-level permissions. A transition permission SHALL be company-level.
+
+- `company_access:read`
+- `fiscal_period:create`, `fiscal_period:read`, and the transitions `fiscal_period:close`, `fiscal_period:reopen`
+- `gl_entry:create`, `gl_entry:read`, and the transitions `gl_entry:post`, `gl_entry:reverse`
 
 #### Scenario: Unknown permission rejected
 - **WHEN** a client creates or updates a role with a permission string not in the catalog
@@ -42,6 +51,14 @@ The system SHALL define permissions in code as `resource:action`, where action i
 #### Scenario: Webhook permissions are explicit
 - **WHEN** an authorized member reads the permission catalog
 - **THEN** every webhook permission is listed at organization level and no permission implies another
+
+#### Scenario: Company-level permission in an organization-level role
+- **WHEN** a client creates an organization-level role with `company_access:read`
+- **THEN** the system responds `400 Bad Request`
+
+#### Scenario: Templates hold no company-level permission
+- **WHEN** an organization is provisioned
+- **THEN** no copied role holds any company-level permission, and "Organization Administrator" holds every `gl_account` permission
 
 ### Requirement: Zero-trust enforcement
 A user SHALL hold an organization-level permission in an organization only if their active membership belongs, through an active group membership, to an active group in that organization that holds an active attachment to an active organization-level role whose permissions include it. Groups SHALL be the only path to a role. No permission SHALL be implied by a missing, null, or default value, by template origin, by company eligibility, or by the platform administrator flag.
@@ -113,6 +130,19 @@ Organization-scoped routes SHALL require these permissions. A gateable write SHA
 | `GET /approval-requests/awaiting-me` | None; active membership, with results limited to requests the caller can approve |
 | `GET /approval-requests/:id` | `approval_request:read`, or the requester, or a currently eligible approver |
 | `POST /approval-requests/:id/override` | `approval_override:create` |
+| `GET /gl-accounts`, `GET /gl-accounts/:id` | `gl_account:read` |
+| `POST /gl-accounts` | `gl_account:create` |
+| `PATCH /gl-accounts/:id` | `gl_account:update` |
+| `GET /companies/:companyID/fiscal-periods` | `fiscal_period:read` at the company |
+| `POST /companies/:companyID/fiscal-periods` | `fiscal_period:create` at the company |
+| `POST /companies/:companyID/fiscal-periods/:id/close` | `fiscal_period:close` at the company |
+| `POST /companies/:companyID/fiscal-periods/:id/reopen` | `fiscal_period:reopen` at the company |
+| `GET /companies/:companyID/gl-entries`, `GET /companies/:companyID/gl-entries/:id` | `gl_entry:read` at the company |
+| `POST /companies/:companyID/gl-entries` | `gl_entry:create` at the company |
+| `PUT /companies/:companyID/gl-entries/:id` | `gl_entry:create` at the company, and being the draft's creator |
+| `DELETE /companies/:companyID/gl-entries/:id` | `gl_entry:create` at the company |
+| `POST /companies/:companyID/gl-entries/:id/post` | `gl_entry:post` at the company, and being the draft's creator |
+| `POST /companies/:companyID/gl-entries/:id/reverse` | `gl_entry:reverse` at the company |
 
 #### Scenario: Each route enforces its permission
 - **WHEN** a member lacking the listed permission calls the route
@@ -223,7 +253,7 @@ An organization administrator SHALL be an active member holding every organizati
 - **THEN** the system responds `403 Forbidden`
 
 ### Requirement: Caller access
-The system SHALL expose `GET /me/access` to any active member of the organization selected by `X-Organization-ID`, returning that organization's ID and the caller's effective organization-level permissions, sorted. The result SHALL be computed by the same rule that enforces permissions. It SHALL be a complete single resource and SHALL NOT be paged. It SHALL be advisory for clients and SHALL grant nothing.
+The system SHALL expose `GET /me/access` to any active member of the organization selected by `X-Organization-ID`, returning that organization's ID and the caller's effective organization-level permissions, sorted, and a `companies` list holding each company where the caller has at least one company-level permission, with those permissions sorted. The list SHALL be sorted by company ID. The result SHALL be computed by the same rule that enforces permissions. It SHALL be a complete single resource and SHALL NOT be paged. It SHALL be advisory for clients and SHALL grant nothing.
 
 #### Scenario: Administrator
 - **WHEN** an administrator calls `GET /me/access`
@@ -231,7 +261,7 @@ The system SHALL expose `GET /me/access` to any active member of the organizatio
 
 #### Scenario: Member with no group
 - **WHEN** a member with no group calls `GET /me/access`
-- **THEN** the system responds `200` with an empty `permissions` list
+- **THEN** the system responds `200` with empty `permissions` and `companies` lists
 
 #### Scenario: Access differs per organization
 - **WHEN** a person is an administrator of organization A and a viewer of organization B, and calls with B selected
@@ -248,6 +278,14 @@ The system SHALL expose `GET /me/access` to any active member of the organizatio
 #### Scenario: Missing organization
 - **WHEN** a person calls without `X-Organization-ID`
 - **THEN** the system responds `400 Bad Request`
+
+#### Scenario: Company-level permissions
+- **WHEN** a member's group holds a company-level role with `company_access:read` and is eligible only at Acme East
+- **THEN** `companies` lists Acme East with `company_access:read`, and no other company
+
+#### Scenario: Deleted company
+- **WHEN** that company is deleted and the member calls `GET /me/access`
+- **THEN** `companies` is empty
 
 ### Requirement: Permission catalog discovery
 The system SHALL expose `GET /permissions` to members holding `role:read`, listing every permission in the catalog with its level, including permissions that cannot require approval. The catalog is defined in code and SHALL be the same for every organization.
@@ -318,3 +356,54 @@ Administrator continuity SHALL count only people. A service account holding ever
 - **WHEN** a service account holds every organization-level permission and a member removes the only person administrator
 - **THEN** the system responds `409 Conflict` and the membership remains
 
+### Requirement: Vendor route permissions
+The system SHALL check the following independent organization-level grants in the selected organization before reading a target or submitting a change. Every vendor mutation SHALL require the authenticated caller to be a person. Company permissions SHALL confer no vendor administration authority.
+
+| Route | Permission |
+|---|---|
+| GET /vendors and /vendors/:vendorID | vendor:read |
+| POST /vendors | vendor:create |
+| PATCH /vendors/:vendorID | vendor:update |
+| GET /vendors/:vendorID/bank-accounts and /vendors/:vendorID/bank-accounts/:accountID | vendor_bank_account:read |
+| POST /vendors/:vendorID/bank-accounts | vendor_bank_account:create |
+| PATCH /vendors/:vendorID/bank-accounts/:accountID | vendor_bank_account:update |
+
+#### Scenario: Missing bank authority
+- **WHEN** a member has vendor:update or a grant in another organization and proposes bank details without the bank grant here
+- **THEN** the response is 403 and no request or vendor change exists
+
+#### Scenario: Foreign resource
+- **WHEN** an authorized bank reader names another organization's vendor or a destination belonging to a different vendor
+- **THEN** the response is the same 404 as for a missing resource
+
+#### Scenario: Integration attempts a vendor write
+- **WHEN** a service principal with the catalog grant submits a vendor mutation
+- **THEN** the response is 403 and no writer evidence is attributed to a human
+
+### Requirement: Company purchasing route grants
+
+Each purchasing route SHALL check the listed company-level permission at the company in the path, before reading a document, staging a mutation or submitting an approval. All paths below are relative to /companies/:companyID. New company-level grants SHALL require explicit assignment through a company-eligible group. No organization role, vendor permission or platform grant SHALL imply them.
+
+| Route | Permission |
+|---|---|
+| GET /purchase-orders and /purchase-orders/:id | purchase_order:read |
+| GET /purchase-orders/:id/draft | purchase_order:read |
+| GET /purchase-orders/:id/revisions and /purchase-orders/:id/revisions/:revision | purchase_order:read |
+| POST /purchase-orders to create an initial draft | purchase_order:create |
+| POST /purchase-orders/:id/draft to start an amendment or short-close | purchase_order:create |
+| PUT or DELETE /purchase-orders/:id/draft to replace or discard | purchase_order:create |
+| POST /purchase-orders/:id/issue | purchase_order:issue |
+| GET /procurement-duty-rules | procurement_duty_rule:read |
+| PUT /procurement-duty-rules | procurement_duty_rule:update |
+
+#### Scenario: Unauthorized held submission
+- **WHEN** a writer lacks purchase_order:issue at the company and submits an order that would otherwise be held
+- **THEN** the response is 403 and there is no pending request
+
+#### Scenario: Company isolation
+- **WHEN** an organization administrator without the applicable company grant names an ineligible, missing, deleted or foreign-organization company
+- **THEN** each route returns the same 403 before disclosing a document or configuration
+
+#### Scenario: Foreign order after company authorization
+- **WHEN** a person authorized in East addresses West's order or its draft or revision through East's path
+- **THEN** the system returns the same 404 as for a missing order and records no cross-company mutation

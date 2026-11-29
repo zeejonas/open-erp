@@ -23,7 +23,7 @@ struct MeController: RouteCollection {
         authed.grouped(OrganizationMiddleware()).get("me", "access", use: self.access)
             .openAPI(
                 summary: "Get my organization access",
-                description: "Requires active membership. Returns effective permissions in ascending order.",
+                description: "Requires active membership. Returns organization-level permissions, and company-level permissions for each company where the caller has any, in ascending order.",
                 headers: .type(OrganizationHeaders.self),
                 response: .type(CallerAccessDTO.self),
                 auth: .bearer()
@@ -42,7 +42,14 @@ struct MeController: RouteCollection {
 
     @Sendable
     func access(req: Request) async throws -> CallerAccessDTO {
-        CallerAccessDTO(organizationId: req.organizationID, permissions: req.permissions.map(\.rawValue).sorted())
+        let companies = try await loadCompanyPermissions(userID: req.userID(), organizationID: req.organizationID, on: req.db)
+        return CallerAccessDTO(
+            organizationId: req.organizationID,
+            permissions: req.permissions.map(\.rawValue).sorted(),
+            companies: companies
+                .map { CompanyPermissionsDTO(companyId: $0.key, permissions: $0.value.map(\.rawValue).sorted()) }
+                .sorted { $0.companyId.uuidString < $1.companyId.uuidString }
+        )
     }
 
     @Sendable

@@ -3,6 +3,8 @@ import FluentSQL
 import SQLKit
 
 struct CreateApprovalPolicy: AsyncMigration {
+    private static let amount = DatabaseSchema.DataType.sql(unsafeRaw: "NUMERIC(19,4)")
+
     func prepare(on database: any Database) async throws {
         try await database.schema("approval_policies")
             .field("id", .uuid, .identifier(auto: false), .sql(.default(SQLFunction("gen_random_uuid"))))
@@ -11,6 +13,10 @@ struct CreateApprovalPolicy: AsyncMigration {
             .field("permission", .string, .required)
             .field("fields", .array(of: .string), .required)
             .field("company_id", .uuid)
+            .field("currency", .string)
+            .field("min_amount", Self.amount)
+            .field("max_amount", Self.amount)
+            .field("contains_two_way", .bool)
             .field("current_version", .int, .required)
             .field("created_by", .uuid, .references("users", "id"))
             .field("updated_by", .uuid, .references("users", "id"))

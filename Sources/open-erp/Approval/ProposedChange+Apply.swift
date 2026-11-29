@@ -13,8 +13,12 @@ private let duplicatePolicy = "An approval policy with this name already exists"
 extension ProposedChange {
     func check(on db: any Database, organizationID: UUID) async throws {
         switch self {
-        case .organizationUserDelete, .groupMemberDelete, .groupRoleDelete,
-             .roleUpdate, .approvalPolicyCreate, .approvalPolicyUpdate:
+        case .organizationUserDelete, .organizationInvitationCreate, .roleUpdate, .roleDelete, .groupDelete,
+             .groupMemberCreate, .groupMemberDelete, .groupRoleCreate, .groupRoleDelete,
+             .groupCompanyCreate, .groupCompanyDelete, .serviceAccountUpdate,
+             .vendorCreate, .vendorUpdate, .vendorBankCreate, .vendorBankUpdate,
+             .procurementDutyRuleUpdate,
+             .approvalPolicyCreate, .approvalPolicyUpdate, .approvalPolicyDelete:
             _ = try await lockOrganization(organizationID, on: db)
         default:
             break
@@ -48,14 +52,41 @@ extension ProposedChange {
             try throwIfStale(before.name != after.name && organization.name != before.name)
         case .organizationDelete(let id, _):
             _ = try await requireOrganization(id, on: db)
-        case .companyCreate:
-            break
+        case .companyCreate(let snapshot):
+            guard LedgerCurrency.isKnown(snapshot.baseCurrency) else {
+                throw Abort(.badRequest, reason: "baseCurrency must be a known uppercase ISO 4217 code")
+            }
+        case .vendorCreate(let fields):
+            try await VendorChanges.check(fields, vendorID: nil, organizationID: organizationID, on: db)
+        case .vendorUpdate(let id, let before, let after):
+            try await VendorChanges.checkUpdate(id, before: before, after: after, organizationID: organizationID, on: db)
+        case .vendorBankCreate(let vendorID, let fields):
+            try await VendorChanges.checkBankCreate(fields, vendorID: vendorID, organizationID: organizationID, on: db)
+        case .vendorBankUpdate(let id, let vendorID, let before, let after):
+            try await VendorChanges.checkBankUpdate(id, vendorID: vendorID, before: before, after: after, organizationID: organizationID, on: db)
+        case .glAccountCreate(let draft):
+            try await GLAccountChanges.checkCreate(draft, organizationID: organizationID, on: db)
+        case .glAccountUpdate(let id, let before, let after):
+            try await GLAccountChanges.checkUpdate(id, before: before, after: after, organizationID: organizationID, on: db)
+        case .fiscalPeriodCreate(let creation):
+            try await FiscalPeriodChanges.checkCreate(creation, organizationID: organizationID, on: db)
+        case .fiscalPeriodClose(let id, let companyID), .fiscalPeriodReopen(let id, let companyID):
+            let target: FiscalPeriodStatus = permission == .fiscalPeriodClose ? .closed : .open
+            try await FiscalPeriodChanges.checkStatus(id, companyID: companyID, organizationID: organizationID, target: target, on: db)
+        case .purchaseOrderIssue(let issue):
+            try await PurchaseOrderChanges.checkIssue(issue, organizationID: organizationID, on: db)
+        case .procurementDutyRuleUpdate(let companyID, let before, let after):
+            try await ProcurementDuties.checkUpdate(companyID: companyID, before: before, after: after, organizationID: organizationID, on: db)
+        case .glEntryPost(let id, let companyID, let revision):
+            try await GLEntryChanges.checkPost(id, companyID: companyID, organizationID: organizationID, revision: revision, on: db)
+        case .glEntryReverse(let id, let companyID, let date):
+            try await GLEntryChanges.checkReverse(id, companyID: companyID, organizationID: organizationID, date: date, on: db)
         case .companyUpdate(let id, let before, let after):
             let company = try await requireCompany(id, organizationID: organizationID, on: db)
             try throwIfStale(before.code != after.code && company.code != before.code)
             try throwIfStale(before.name != after.name && company.name != before.name)
         case .companyDelete(let id, _):
-            _ = try await requireCompany(id, organizationID: organizationID, on: db)
+            _ = try await companyWithoutPostings(id, organizationID: organizationID, on: db)
             if try await ApprovalPolicy.query(on: db, organizationID: organizationID).filter(\.$company.$id == id).first() != nil {
                 throw Abort(.conflict, reason: "Company is the scope of an active approval policy")
             }
@@ -159,12 +190,20 @@ extension ProposedChange {
             try throwIfStale(changed.contains("name") && current.name != before.normalized().name)
             try throwIfStale(changed.contains("fields") && Set(current.fields) != Set(before.normalized().fields))
             try throwIfStale(changed.contains("companyId") && current.companyId != before.normalized().companyId)
+            try throwIfStale(changed.contains("currency") && current.currency != before.normalized().currency)
+            try throwIfStale(changed.contains("minAmount") && current.minAmount != before.normalized().minAmount)
+            try throwIfStale(changed.contains("maxAmount") && current.maxAmount != before.normalized().maxAmount)
+            try throwIfStale(changed.contains("containsTwoWay") && current.containsTwoWay != before.containsTwoWay)
             try throwIfStale(changed.contains("stages") && current.stages != before.normalized().stages)
             let after = after.normalized()
             var result = current
             if changed.contains("name") { result.name = after.name }
             if changed.contains("fields") { result.fields = after.fields }
             if changed.contains("companyId") { result.companyId = after.companyId }
+            if changed.contains("currency") { result.currency = after.currency }
+            if changed.contains("minAmount") { result.minAmount = after.minAmount }
+            if changed.contains("maxAmount") { result.maxAmount = after.maxAmount }
+            if changed.contains("containsTwoWay") { result.containsTwoWay = after.containsTwoWay }
             if changed.contains("stages") { result.stages = after.stages }
             try await validatePolicy(result, on: db, organizationID: organizationID)
         case .approvalPolicyDelete(let id, _):
@@ -172,7 +211,9 @@ extension ProposedChange {
         }
     }
 
-    func apply(on db: any Database, actorID: UUID, organizationID: UUID) async throws -> ApprovalWriteResult {
+    func apply(
+        on db: any Database, actorID: UUID, organizationID: UUID, approval: ApprovalRequest? = nil
+    ) async throws -> ApprovalWriteResult {
         switch self {
         case .webhookSubscriptionCreate(let config):
             return ApprovalWriteResult(try await WebhookSubscriptionService.create(config, organizationID: organizationID, actorID: actorID, on: db))
@@ -227,6 +268,7 @@ extension ProposedChange {
             let company = Company(
                 code: snapshot.code,
                 name: snapshot.name,
+                baseCurrency: snapshot.baseCurrency,
                 organizationID: organizationID,
                 createdBy: nil,
                 updatedBy: nil,
@@ -238,6 +280,39 @@ extension ProposedChange {
             }
             try await company.emit(.companyCreated, on: db)
             return ApprovalWriteResult(company.toGetDTO())
+        case .vendorCreate(let fields):
+            return ApprovalWriteResult(try await VendorChanges.create(fields, organizationID: organizationID, actorID: actorID, on: db))
+        case .vendorUpdate(let id, let before, let after):
+            return ApprovalWriteResult(try await VendorChanges.update(id, before: before, after: after, organizationID: organizationID, actorID: actorID, on: db))
+        case .vendorBankCreate(let vendorID, let fields):
+            return ApprovalWriteResult(try await VendorChanges.createBank(fields, vendorID: vendorID, organizationID: organizationID, actorID: actorID, on: db))
+        case .vendorBankUpdate(let id, let vendorID, let before, let after):
+            return ApprovalWriteResult(try await VendorChanges.updateBank(id, vendorID: vendorID, before: before, after: after, organizationID: organizationID, actorID: actorID, on: db))
+        case .glAccountCreate(let draft):
+            return ApprovalWriteResult(try await GLAccountChanges.create(draft, organizationID: organizationID, actorID: actorID, on: db))
+        case .glAccountUpdate(let id, let before, let after):
+            return ApprovalWriteResult(try await GLAccountChanges.update(id, before: before, after: after, organizationID: organizationID, actorID: actorID, on: db))
+        case .fiscalPeriodCreate(let creation):
+            return ApprovalWriteResult(try await FiscalPeriodChanges.create(creation, organizationID: organizationID, actorID: actorID, on: db))
+        case .fiscalPeriodClose(let id, let companyID), .fiscalPeriodReopen(let id, let companyID):
+            let target: FiscalPeriodStatus = permission == .fiscalPeriodClose ? .closed : .open
+            return ApprovalWriteResult(try await FiscalPeriodChanges.setStatus(
+                id, companyID: companyID, organizationID: organizationID, target: target, actorID: actorID, on: db
+            ))
+        case .purchaseOrderIssue(let issue):
+            guard let approval else { throw Abort(.internalServerError, reason: "A purchase order issue needs its approval request") }
+            try await PurchaseOrderChanges.applyIssue(issue, approval: approval, on: db)
+            return ApprovalWriteResult(HTTPStatus.ok)
+        case .procurementDutyRuleUpdate(let companyID, _, let after):
+            return ApprovalWriteResult(try await ProcurementDuties.update(
+                companyID: companyID, to: after, organizationID: organizationID, actorID: actorID, on: db
+            ))
+        case .glEntryPost(let id, let companyID, _):
+            try await GLEntryChanges.post(id, companyID: companyID, organizationID: organizationID, actorID: actorID, on: db)
+            return ApprovalWriteResult(HTTPStatus.ok)
+        case .glEntryReverse(let id, let companyID, let date):
+            try await GLEntryChanges.reverse(id, companyID: companyID, organizationID: organizationID, date: date, actorID: actorID, on: db)
+            return ApprovalWriteResult(HTTPStatus.ok)
         case .companyUpdate(let id, let before, let after):
             let company = try await requireCompany(id, organizationID: organizationID, on: db)
             if before.code != after.code { company.code = after.code }
@@ -249,7 +324,7 @@ extension ProposedChange {
             if !changedFields().isEmpty { try await company.emit(.companyUpdated, changedFields: changedFields(), on: db) }
             return ApprovalWriteResult(company.toGetDTO())
         case .companyDelete(let id, _):
-            let company = try await requireCompany(id, organizationID: organizationID, on: db)
+            let company = try await companyWithoutPostings(id, organizationID: organizationID, on: db)
             let companyID = try company.requireID()
             for link in try await GroupCompany.query(on: db).filter(\.$company.$id == companyID).all() {
                 try await link.softDelete(by: actorID, \.$deletedBy, on: db)
@@ -417,6 +492,10 @@ extension ProposedChange {
                     permission: definition.permission,
                     fields: definition.fields,
                     companyID: definition.companyId,
+                    currency: definition.currency,
+                    minAmount: definition.minAmount.flatMap(Decimal.init(amount:)),
+                    maxAmount: definition.maxAmount.flatMap(Decimal.init(amount:)),
+                    containsTwoWay: definition.containsTwoWay,
                     currentVersion: 1,
                     createdByID: actorID
                 )
@@ -452,6 +531,22 @@ extension ProposedChange {
             if changed.contains("companyId") {
                 policy.$company.id = after.companyId
                 result.companyId = after.companyId
+            }
+            if changed.contains("currency") {
+                policy.currency = after.currency
+                result.currency = after.currency
+            }
+            if changed.contains("containsTwoWay") {
+                policy.containsTwoWay = after.containsTwoWay
+                result.containsTwoWay = after.containsTwoWay
+            }
+            if changed.contains("minAmount") {
+                policy.minAmount = after.minAmount.flatMap(Decimal.init(amount:))
+                result.minAmount = after.minAmount
+            }
+            if changed.contains("maxAmount") {
+                policy.maxAmount = after.maxAmount.flatMap(Decimal.init(amount:))
+                result.maxAmount = after.maxAmount
             }
             if changed.contains("stages") {
                 try await replacePolicySlots(for: policy, stages: after.stages, actorID: actorID, on: db)
@@ -499,6 +594,14 @@ private func requireOrganization(_ id: UUID, on db: any Database) async throws -
 private func requireCompany(_ id: UUID, organizationID: UUID, on db: any Database) async throws -> Company {
     guard let company = try await Company.query(on: db, organizationID: organizationID).filter(\.$id == id).first() else {
         throw Abort(.notFound)
+    }
+    return company
+}
+
+private func companyWithoutPostings(_ id: UUID, organizationID: UUID, on db: any Database) async throws -> Company {
+    let company = try await Company.requireLedgerCompany(id, organizationID: organizationID, lock: true, on: db)
+    guard try await GLEntry.query(on: db, organizationID: organizationID, companyID: id).filter(\.$status == .posted).first() == nil else {
+        throw Abort(.conflict, reason: "Company has posted GL entries")
     }
     return company
 }

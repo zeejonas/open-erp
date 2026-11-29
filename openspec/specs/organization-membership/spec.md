@@ -61,7 +61,7 @@ Members with `organization_invitation:create` SHALL be able to invite a person b
 - **THEN** the invitation can no longer be accepted
 
 ### Requirement: Invitation acceptance
-The system SHALL expose `POST /invitations/accept`, which requires a valid access token but no organization header and no existing user. The system SHALL fetch the caller's claims from the configured OIDC userinfo endpoint and SHALL accept only when `email_verified` is true and the email matches the invitation's email case-insensitively. On acceptance, in one transaction, the system SHALL find or create the user, bind `auth_subject` if unbound, create a new membership, add it to the invitation's group if present, and mark the invitation accepted with `accepted_by` and `accepted_at`. A removed membership SHALL NOT be restored, so a returning member belongs only to the group on the new invitation. Invitations to a soft-deleted organization SHALL NOT be accepted. This is the only path that creates users.
+The system SHALL expose `POST /invitations/accept`, which requires a valid access token but no organization header and no existing user. The system SHALL fetch the caller's claims from the configured OIDC userinfo endpoint and SHALL accept only when `email_verified` is true and the email matches the invitation's email case-insensitively. On acceptance, in one transaction, the system SHALL find or create the user, bind `auth_subject` if unbound, create a new membership, add it to the invitation's group if present, and mark the invitation accepted with `accepted_by` and `accepted_at`. A removed membership SHALL NOT be restored, so a returning member belongs only to the group on the new invitation. Invitations to a soft-deleted organization SHALL NOT be accepted. An invitation into a group that is controlled at acceptance, as transaction-controls defines, SHALL be accepted only when its creation was approved by a second person, and SHALL otherwise respond `409 Conflict`. This is the only path that creates users.
 
 #### Scenario: First-time user accepts
 - **WHEN** a person with no user record accepts a valid invitation with a verified matching email
@@ -102,6 +102,14 @@ The system SHALL expose `POST /invitations/accept`, which requires a valid acces
 #### Scenario: Already a member
 - **WHEN** the user already has an active membership in the organization
 - **THEN** the system responds `409 Conflict`
+
+#### Scenario: Group became controlled after the invitation
+- **WHEN** an invitation into a group was issued without a second person, the group then received a company-level role, and the invitee accepts
+- **THEN** the system responds `409 Conflict` and creates no user, membership or group membership
+
+#### Scenario: Invitation approved by a second person
+- **WHEN** an invitation into a controlled group was approved by a second person and the invitee accepts
+- **THEN** the membership and group membership are created
 
 ### Requirement: Member listing and removal
 Members with `organization_user:read` SHALL be able to list and view the organization's active members via `GET /users` and `GET /users/:userID`. Members with `organization_user:delete` SHALL be able to remove a member via `DELETE /organization-users/:userID`, which soft-deletes the membership and every group membership held through it, recording `deleted_by` on each. Linking an existing user by UUID SHALL NOT be possible.

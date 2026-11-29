@@ -3,6 +3,19 @@ import Vapor
 struct CallerAccessDTO: Content {
     var organizationId: UUID
     var permissions: [String]
+    var companies: [CompanyPermissionsDTO]
+}
+
+struct CompanyPermissionsDTO: Content {
+    var companyId: UUID
+    var permissions: [String]
+}
+
+struct CompanyAccessDTO: Content {
+    var userId: UUID
+    var userKind: UserKind
+    var permissions: [String]
+    var groupIds: [UUID]
 }
 
 struct PermissionDTO: Content {
