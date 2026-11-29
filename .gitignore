@@ -19,3 +19,6 @@ default.profraw
 .cursor
 
 .local-backups/
+
+graphify-out/
+.playwright-mcp
